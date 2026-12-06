@@ -597,6 +597,25 @@ git push -f" \
     [[ "$output" != *"old note"* ]] || return 1
 }
 
+@test "guard runs only the substitutions of a double-quoted string, not the text around them" {
+    git -C "$TEST_TMP" init -q -b feature/x
+    for cmd in \
+        'echo "$(echo q) | $i"' \
+        'echo "$p :: $(jq -c . f.json) :: $(git log -1 --format=%cr)"' \
+        'printf "%s | %s\n" "$(date)" "$x"'; do
+        run guard "$cmd"
+        [[ "$status" -eq 0 ]] || { echo "blocked: $cmd ($output)"; return 1; }
+    done
+    for cmd in \
+        'echo "$(git push --force origin x) | $i"' \
+        'echo "a `git push -f` b"' \
+        'echo "$(echo ")" ; git push --force origin x)"' \
+        'echo "$(cat .env) | x"'; do
+        run guard "$cmd"
+        [[ "$status" -eq 2 ]] || { echo "not blocked: $cmd"; return 1; }
+    done
+}
+
 @test "guard reads text piped into a shell as commands, and leaves sed scripts that only mention dotenv files alone" {
     git -C "$TEST_TMP" init -q -b feature/x
     for cmd in \

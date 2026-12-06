@@ -109,9 +109,18 @@ body_free=$(awk -v q="'" '
 # An empty string inside a word adds nothing (.e""nv is .env); on its own it is still a word.
 words() {
     awk -v mode="$1" -v q="'" '
+        function runs(s,   k, ch, a, b) {
+            for (k = 1; k <= length(s); k++) {
+                ch = substr(s, k, 1)
+                if (!a && (ch == "`" || (ch == "$" && substr(s, k + 1, 1) == "("))) a = k
+                else if (a && (ch == ")" || ch == "`")) b = k
+            }
+            return substr(s, a, (b ? b : length(s)) - a + 1) "Q"
+        }
         function word(s, run, alone) {
             if (s == "") return (alone && mode == "data") ? "Q" : ""
-            if (mode == "flat" || run || s !~ /[ \t\n;|&<>()`]/) return s
+            if (mode == "flat" || s !~ /[ \t\n;|&<>()`]/) return s
+            if (run) return runs(s)
             return "Q"
         }
         function edge(k) { return k < 1 || k > n || substr(s, k, 1) ~ /[ \t\n;|&()<>]/ }
