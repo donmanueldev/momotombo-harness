@@ -17,8 +17,9 @@
 
 ### ✅ Good: thin route, feature hook, every state handled
 
+`app/projects/[id].tsx`:
+
 ```tsx
-// app/projects/[id].tsx
 export default function ProjectScreen() {
     const { id } = useLocalSearchParams<{ id: string }>();
     const { project, isLoading, error, refetch } = useProject(id);

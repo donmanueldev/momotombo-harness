@@ -189,3 +189,94 @@ format_hook() {
     jq -n --arg f "$APP/node_modules/pkg/index.js" '{tool_name: "Edit", tool_input: {file_path: $f}}' | format_hook
     [[ ! -f "$TEST_TMP/calls" ]] || return 1
 }
+
+@test "comment scan reads lines indented and aligned with tabs" {
+    run bash -c "printf 'main.go\t+\t// tab comment\nmain.go\t+\tx := f()\t// trailing\n' | '$PROJECT_DIR/global/hooks/comment-scan.sh'"
+    [[ "$output" == *"main.go: // tab comment"* && "$output" == *"// trailing"* ]] || { echo "$output"; return 1; }
+}
+
+@test "comment scan allows directives that change how code builds or lints" {
+    for line in \
+        'vite-env.ts|/// <reference types="vite/client" />' \
+        'main.go|//go:embed static' \
+        'main.go|//go:build linux' \
+        'main.go|//go:generate stringer -type=Kind' \
+        'main.go|// +build linux' \
+        'main.go|x := f() //nolint:errcheck' \
+        'View.swift|// MARK: - Body' \
+        'View.swift|// swiftlint:disable force_cast' \
+        'a.ts|// #region filters' \
+        'A.php|#endregion' \
+        'app.rb|# frozen_string_literal: true' \
+        'svc.py|x = 1  # pragma: no cover'; do
+        run bash -c "printf '%s\t+%s\n' '${line%%|*}' '${line#*|}' | '$PROJECT_DIR/global/hooks/comment-scan.sh'"
+        [[ -z "$output" ]] || { echo "wrongly flagged: $line -> $output"; return 1; }
+    done
+}
+
+@test "comment guard skips the generated and vendored paths the gate skips" {
+    for path in src/vite-env.d.ts components/ui/button.tsx public/app.min.js .expo/types/router.ts; do
+        run bash -c "jq -n --arg f '/app/$path' '{tool_name: \"Write\", tool_input: {file_path: \$f, content: \"// generated\nexport {};\"}}' | '$PROJECT_DIR/global/hooks/comment-guard.sh'"
+        [[ "$status" -eq 0 && -z "$output" ]] || { echo "$path -> $output"; return 1; }
+    done
+}
+
+@test "gate reads the diff the same way whatever the user's git config" {
+    git -C "$APP" config diff.noprefix true
+    git -C "$APP" config color.ui always
+    git -C "$APP" config diff.external true
+    printf 'export const two = 2; // two\n' > "$APP/src/two.ts"
+    printf 'export const tres = 3; // tres\n' > "$APP/src/café.ts"
+    printf 'it("two", () => {});\n' > "$APP/tests/two.test.ts"
+    run gate
+    [[ "$(jq -r .reason <<<"$output")" == *"src/two.ts:"*"// two"* ]] || { echo "$output"; return 1; }
+    [[ "$(jq -r .reason <<<"$output")" == *"src/café.ts:"*"// tres"* ]] || { echo "$output"; return 1; }
+}
+
+@test "gate checks comments only in the files it treats as source" {
+    echo "export const two = 2;" > "$APP/src/two.ts"
+    echo 'it("two", () => {});' > "$APP/tests/two.test.ts"
+    printf 'x = 1  # script note\n' > "$APP/tools.py"
+    printf '<!-- page note -->\n' > "$APP/page.html"
+    run gate
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "$output"; return 1; }
+}
+
+@test "gate ignores a loop file a crashed session left more than 12 hours ago" {
+    loop="$XDG_STATE_HOME/momotombo-harness/loops/$(tr -c 'A-Za-z0-9._\n' '-' <<<"$APP")-$(printf '%s' "$APP" | cksum | cut -d' ' -f1).json"
+    mkdir -p "$(dirname "$loop")"
+    echo '{}' > "$loop"
+    printf 'export const two = 2; // two\n' > "$APP/src/two.ts"
+    run gate
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "ran during a live loop: $output"; return 1; }
+
+    touch -t "$(date -v-13H +%Y%m%d%H%M)" "$loop"
+    run gate
+    [[ "$(jq -r .decision <<<"$output")" == block ]] || { echo "status $status: $output"; return 1; }
+}
+
+@test "gate judges against HEAD when the session-start snapshot fails" {
+    cp "$APP/.git/index" "$TEST_TMP/index"
+    echo corrupt > "$APP/.git/index"
+    run session_start
+    [[ "$status" -eq 0 ]] || return 1
+    cp "$TEST_TMP/index" "$APP/.git/index"
+    printf 'export const two = 2; // agent\n' > "$APP/src/two.ts"
+    run gate
+    [[ "$(jq -r .reason <<<"$output")" == *"src/two.ts:"*"// agent"* ]] || { echo "status $status: $output"; return 1; }
+}
+
+@test "gate removes its temporary index when the hook is killed" {
+    mkdir -p "$TEST_TMP/bin" "$TEST_TMP/tmp"
+    printf '#!/bin/bash\nif [ "$1" = write-tree ]; then touch "%s/writing"; sleep 5; fi\nexec "%s" "$@"\n' "$TEST_TMP" "$(command -v git)" > "$TEST_TMP/bin/git"
+    chmod +x "$TEST_TMP/bin/git"
+    jq -n --arg d "$APP" '{hook_event_name: "SessionStart", cwd: $d, session_id: "s1"}' > "$TEST_TMP/input"
+    PATH="$TEST_TMP/bin:$PATH" TMPDIR="$TEST_TMP/tmp" bash -c '
+        set -m
+        "$1" < "$2" & pid=$!
+        for _ in $(seq 50); do [ -f "$3" ] && break; sleep 0.1; done
+        kill -TERM -- "-$pid"
+        wait "$pid"' _ "$PROJECT_DIR/global/hooks/quality-gate.sh" "$TEST_TMP/input" "$TEST_TMP/writing" || true
+    [[ -f "$TEST_TMP/writing" ]] || { echo "the hook never reached write-tree"; return 1; }
+    [[ -z "$(ls "$TEST_TMP/tmp")" ]] || { ls "$TEST_TMP/tmp"; return 1; }
+}

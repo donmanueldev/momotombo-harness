@@ -27,8 +27,8 @@ The Expo plugin skills own the how-to of routing (`expo-router`), native UI (`ex
 6. Tests: `npx expo install jest-expo jest @types/jest --dev` and `"jest": { "preset": "jest-expo" }` in `package.json`. SDK 58 needs Jest 30; test screens with `@testing-library/react-native` 14 or later, not `react-test-renderer`.
 7. Scripts in `package.json`:
    ```json
-   "check": "tsc --noEmit && expo lint -- --max-warnings 0 && knip && jscpd && expo install --check && npx expo-doctor && jest",
-   "check:fast": "expo lint -- --max-warnings 0 && jest --changedSince=origin/main"
+   "check": "tsc --noEmit && expo lint -- --max-warnings 0 && knip && jscpd && expo install --check && npx expo-doctor && jest && npm audit --omit=dev",
+   "check:fast": "tsc --noEmit && expo lint -- --max-warnings 0 && jest --onlyChanged --passWithNoTests"
    ```
 8. Native folders: with Continuous Native Generation, keep `/ios` and `/android` in `.gitignore` and regenerate them with `npx expo prebuild --clean`.
 9. Environment variables: read them only as `process.env.EXPO_PUBLIC_NAME` (static dot access; destructuring and `process.env['NAME']` are not inlined). Git-ignore `.env.local`. `EXPO_PUBLIC_*` values ship in the bundle: never secrets.

@@ -24,7 +24,7 @@ Schema::create('projects', function (Blueprint $table) {
     $table->id();
     $table->foreignId('team_id')->index()->constrained()->cascadeOnDelete();
     $table->text('name');
-    $table->text('description')->nullable(); // optional by design
+    $table->text('description')->nullable();
     $table->timestamps();
 
     $table->unique(['team_id', 'name']);

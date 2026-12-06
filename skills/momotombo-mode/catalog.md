@@ -55,6 +55,7 @@ The usual answer per stack for problems agents tend to hand-roll. Read only the 
 | Secure tokens | `expo-secure-store` |
 | Forms | `react-hook-form` + `zod` |
 | Server state | TanStack Query |
+| Client state shared across screens | Zustand (`docs/mobile/server-and-client-state.md`); never a copy of server data |
 | Lists | `@shopify/flash-list` |
 | Animations, gestures | Reanimated, Gesture Handler (`expo-animation`) |
 | Haptics | `expo-haptics` |

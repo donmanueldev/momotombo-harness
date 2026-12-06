@@ -22,9 +22,9 @@ The installed skills own the how-to: `write-swift` (modern Swift and SwiftUI), `
 2. `.swift-format` from `swift format dump-configuration`; `.swiftlint.yml` with `opt_in_rules: [force_unwrapping, implicitly_unwrapped_optional]` and `excluded: [.build, Pods, DerivedData]`; Periphery with `brew install periphery` (a machine tool: ask the user first) and `periphery scan --setup` to write `.periphery.yml`.
 3. One check command (a `Makefile` or script):
    - check: `swift format lint --strict --recursive Sources Tests && swiftlint --strict && periphery scan --strict && xcodebuild test -scheme <App> -destination 'platform=iOS Simulator,name=<device>'`
-   - fast check: `swift format lint --strict --recursive Sources Tests && swiftlint --strict`
+   - fast check: `swift format lint --strict --recursive Sources Tests && swiftlint --strict && xcodebuild test -scheme <App> -only-testing:<App>Tests -destination 'platform=iOS Simulator,name=<device>'` (unit tests only; `swift test` for a package)
    Use the project's real source folders in place of `Sources Tests` (an app target often has `<App>/` and `<App>Tests/`).
-   For a Swift package, `swift test` replaces `xcodebuild test`. In an Expo app, run them on the module's `ios/` sources.
+   For a Swift package, `swift test` replaces `xcodebuild test`. In an Expo app, prebuild regenerates `ios/`: run swift-format and SwiftLint on the tracked module sources (`modules/<name>/ios`) and keep their config files there, never in `ios/`.
 4. Name both in the project's `AGENTS.md`.
 5. Verify on a simulator: set it up with argent (`argent-ios-simulator-setup`), run the app, drive the changed flow, and save it as an e2e test (`argent-create-e2e`).
 6. Prove it: a force unwrap, a mutable global shared across tasks, and a misformatted line; the check must fail. Revert them.

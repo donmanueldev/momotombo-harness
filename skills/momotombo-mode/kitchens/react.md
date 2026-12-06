@@ -65,10 +65,10 @@ Verified in November 2026 against react.dev (React Compiler, You Might Not Need 
    The memoization ban skips `components/ui/`, where shadcn/ui generates components that use `React.useMemo`. Leave out the TanStack line when the project doesn't use it. Run `npx eslint --print-config <a .tsx file>` and confirm `react-hooks/set-state-in-effect` and `react-hooks/use-memo` are `error`.
 5. Scripts in `package.json`:
    ```json
-   "check": "tsc --noEmit && eslint . --max-warnings 0 && knip && jscpd && vitest run",
-   "check:fast": "eslint --cache --max-warnings 0 . && vitest run --changed --passWithNoTests"
+   "check": "tsc --noEmit && eslint . --max-warnings 0 && knip && jscpd && vitest run && npm audit --omit=dev",
+   "check:fast": "tsc --noEmit && eslint --cache --max-warnings 0 . && vitest run --changed --passWithNoTests"
    ```
-   Drop the `vitest` parts if the project has no Vitest yet, and say so.
+   Drop the `vitest` parts if the project has no Vitest yet, and say so. In a Laravel + Inertia project, drop `jscpd` here: `composer check` runs it over `resources/js` too.
 6. Existing code: add no new manual memoization. Remove existing `useMemo`, `useCallback`, and `memo` only file by file with tests around them, because removing it can change what the compiler outputs (react.dev). Fix the effects the rules flag the same way. Don't disable the rules.
 7. Prove it: add a component that copies a prop into state with `useEffect`, a `switch` that misses a union member, an exported function nothing imports, and a duplicated 15-line block; `npm run check` must fail. Revert them.
 

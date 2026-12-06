@@ -16,9 +16,10 @@ cwd=$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null)
 [ -n "$command" ] || exit 0
 [ -n "$cwd" ] || cwd=$PWD
 
-# Drop heredoc bodies (commit messages, PR bodies, file contents): they are data, not commands.
-# A `<<` after a word character is arithmetic (1<<n), not a heredoc. A body whose terminator
-# never comes is kept, so a stray `<<` in prose can't hide the commands after it.
+# Drop heredoc bodies (commit messages, PR bodies, file contents): they are data, not commands,
+# unless the line feeds them to a shell. A `<<` after a word character is arithmetic (1<<n),
+# not a heredoc. A body whose terminator never comes is kept, so a stray `<<` in prose can't
+# hide the commands after it.
 body_free=$(awk -v q="'" '
     skip {
         held = held $0 "\n"
@@ -31,29 +32,69 @@ body_free=$(awk -v q="'" '
         word = substr($0, RSTART, RLENGTH)
         sub("^[^<]?<<-?[ \t]*[\"" q "]?", "", word)
         skip = 1
+        n = split($0, w, /[ \t|;&()<>]+/)
+        for (k = 1; k <= n; k++) {
+            x = w[k]; gsub("[\"" q "\\\\]", "", x); sub(/.*\//, "", x)
+            if (x ~ /^(sh|bash|zsh|dash|ksh|fish|ssh|eval|source|\.)$/) skip = 0
+        }
     }
     END { if (skip) printf "%s", held }' <<<"$command")
 
-# Normalize into ';'-separated segments: drop quotes, split on shell operators, output
-# redirections, and subshell/substitution brackets, turn input redirections into spaces,
-# and reduce /abs/path/git and /abs/path/rm to git and rm.
-# shellcheck disable=SC2016 # the sed expressions are meant to stay literal
-flat=$(tr '\n' ' ' <<<"$body_free" | sed -E \
-    -e 's/\$\{HOME\}/$HOME/g' \
-    -e "s/[\"']//g" \
-    -e 's/(\&\&|\|\||\||;|\$\(|[()`{}]|>)/;/g' \
-    -e 's/</ /g' \
-    -e 's#(^|[[:space:];])/[^[:space:];]*/(git|rm)([[:space:]]|;|$)#\1\2\3#g')
+# Resolve quoting left to right, drop backslash escapes and comments. In flat mode every quoted
+# string is inlined. In data mode a quoted string stays one placeholder word (Q), so a message
+# can't split a command in two or pass for one, unless it is a single plain word ("git", '.env').
+words() {
+    awk -v mode="$1" -v q="'" '
+        function word(s, run) {
+            if (mode == "flat" || run || (s != "" && s !~ /[ \t\n;|&<>()`]/)) return s
+            return "Q"
+        }
+        { s = s (NR > 1 ? "\n" : "") $0 }
+        END {
+            n = length(s); i = 1
+            while (i <= n) {
+                c = substr(s, i, 1)
+                if (c == "\\") { out = out substr(s, i + 1, 1); i += 2; continue }
+                if (c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t\n;&|()]/)) {
+                    while (i <= n && substr(s, i, 1) != "\n") i++
+                    continue
+                }
+                if (c == q || (c == "$" && substr(s, i + 1, 1) == q)) {
+                    ansi = (c == "$"); i += ansi + 1; str = ""
+                    while (i <= n && substr(s, i, 1) != q) {
+                        if (ansi && substr(s, i, 1) == "\\") { str = str substr(s, i, 2); i += 2; continue }
+                        str = str substr(s, i, 1); i++
+                    }
+                    out = out word(str, 0); i++; continue
+                }
+                if (c == "\"") {
+                    i++; str = ""; run = 0
+                    while (i <= n && substr(s, i, 1) != "\"") {
+                        d = substr(s, i, 1)
+                        if (d == "\\") { str = str substr(s, i + 1, 1); i += 2; continue }
+                        if (d == "`" || (d == "$" && substr(s, i + 1, 1) == "(")) run = 1
+                        str = str d; i++
+                    }
+                    out = out word(str, run); i++; continue
+                }
+                out = out c; i++
+            }
+            printf "%s", out
+        }' <<<"$body_free"
+}
 
-# The same command with quoted strings replaced by one placeholder word. A message such as
-# -m "feat(x): y" then can't split a git command in two and hide the flags after it.
-# shellcheck disable=SC2016
-unquoted=$(tr '\n' ' ' <<<"$body_free" | sed -E \
-    -e 's/"([^"\\]|\\.)*"/Q/g' \
-    -e "s/'[^']*'/Q/g" \
-    -e 's/(\&\&|\|\||\||;|\$\(|[()`{}]|>)/;/g' \
-    -e 's/</ /g' \
-    -e 's#(^|[[:space:];])/[^[:space:];]*/git([[:space:]]|;|$)#\1git\2#g')
+normalize() {
+    # shellcheck disable=SC2016 # the sed expressions are meant to stay literal
+    sed -E \
+        -e 's/\$\{HOME\}/$HOME/g' \
+        -e 's/(\&\&|\|\||\||;|\$\(|[()`{}&]|>)/;/g' \
+        -e 's/<<<|<<-?/ /g' \
+        -e 's/</ < /g' \
+        -e 's#(^|[[:space:];])/[^[:space:];]*/(git|rm)([[:space:]]|;|$)#\1\2\3#g'
+}
+
+data=$(words data | tr '\n' ';' | normalize)
+flat=$(words flat | tr "\n\"'" ' ' | normalize)
 
 resolve_dir() {
     local base=$1 target=$2
@@ -76,9 +117,7 @@ branch_of() {
 
 is_protected() { case "$1" in main|master|develop) return 0 ;; esac; return 1; }
 
-# Branch checks need the cd and checkout tracking of the first pass, so the strict pass skips them.
 protect_branch() {
-    [ $strict -eq 0 ] || return 0
     local branch
     branch=$(branch_of "$repo")
     is_protected "$branch" && block "$1 directly on '$branch'; create a feature/bugfix branch first"
@@ -105,46 +144,71 @@ check_rm() {
     return 0
 }
 
+hooks_override() { [[ "$(tr '[:upper:]' '[:lower:]' <<<"$1")" = *core.hookspath* ]]; }
+
+# Git accepts any unambiguous prefix of a long option (--har for --hard); match from $3 (default 4) characters.
+long_opt() {
+    local t=${1%%=*}
+    [ ${#t} -ge "${3:-4}" ] && [[ "$2" = "$t"* ]]
+}
+
+short_opt() {
+    local cluster=${1#-} flag=$2 value_flags=$3 c
+    while [ -n "$cluster" ]; do
+        c=${cluster:0:1}
+        [ "$c" = "$flag" ] && return 0
+        case "$value_flags" in *"$c"*) return 1 ;; esac
+        cluster=${cluster:1}
+    done
+    return 1
+}
+
 check_git() {
     local repo=$dir sub="" t
-    # Global options before the subcommand.
     while [ $# -gt 0 ]; do
         case "$1" in
             -C) repo=$(resolve_dir "$dir" "${2:-.}"); shift 2 || shift ;;
-            -c) [[ "${2:-}" = core.hooksPath* || "${2:-}" = core.hookspath* ]] && block "overriding core.hooksPath skips the repository's hooks"
+            -c | --config-env)
+                hooks_override "${2:-}" && block "overriding core.hooksPath skips the repository's hooks"
                 shift 2 || shift ;;
+            -c* | --config-env=*)
+                hooks_override "$1" && block "overriding core.hooksPath skips the repository's hooks"
+                shift ;;
             -*) shift ;;
             *) sub=$1; shift; break ;;
         esac
     done
 
     for t in "$@"; do
-        [ "$t" = "--no-verify" ] && block "--no-verify skips the repository's hooks"
+        long_opt "$t" --no-verify 6 && block "--no-verify skips the repository's hooks"
     done
 
     case "$sub" in
         config)
             for t in "$@"; do
-                [[ "$(tr '[:upper:]' '[:lower:]' <<<"$t")" = core.hookspath* ]] &&
-                    block "changing core.hooksPath skips the repository's hooks"
+                hooks_override "$t" && block "changing core.hooksPath skips the repository's hooks"
             done
             ;;
         push)
             local positional=() refspec named_repo=0
             for t in "$@"; do
                 case "$t" in
-                    --force | --force=* | --force-with-lease | --force-with-lease=* | --force-if-includes) block "force-push rewrites shared history" ;;
-                    --mirror | --all | --branches) block "$t pushes every branch, main included" ;;
-                    --repo=*) named_repo=1 ;;
-                    --*) ;;
-                    -*) [[ "$t" = *f* ]] && block "force-push rewrites shared history" ;;
+                    --*)
+                        if long_opt "$t" --force || long_opt "$t" --force-with-lease || long_opt "$t" --force-if-includes; then
+                            block "force-push rewrites shared history"
+                        fi
+                        if long_opt "$t" --mirror || long_opt "$t" --all || long_opt "$t" --branches; then
+                            block "$t pushes every branch, main included"
+                        fi
+                        [[ "$t" = *=* ]] && long_opt "$t" --repo && named_repo=1 ;;
+                    -*) short_opt "$t" f o && block "force-push rewrites shared history" ;;
                     +*) block "a +refspec force-pushes and rewrites shared history" ;;
                     *) positional+=("$t") ;;
                 esac
             done
-            [ $named_repo -eq 1 ] && positional=(repo "${positional[@]}")
-            local current=""
-            [ $strict -eq 0 ] && current=$(branch_of "$repo")
+            [ $named_repo -eq 1 ] && positional=(repo ${positional[@]+"${positional[@]}"})
+            local current
+            current=$(branch_of "$repo")
             if [ ${#positional[@]} -le 1 ]; then
                 [[ "$current" = main || "$current" = master ]] &&
                     block "pushing directly to $current; open a pull request instead"
@@ -159,16 +223,19 @@ check_git() {
             fi
             ;;
         reset)
-            for t in "$@"; do [ "$t" = "--hard" ] && block "git reset --hard discards uncommitted work"; done
+            for t in "$@"; do long_opt "$t" --hard && block "git reset --hard discards uncommitted work"; done
             ;;
         clean)
+            local force=0 dry=0
             for t in "$@"; do
                 case "$t" in
-                    --force) block "git clean --force deletes untracked files" ;;
-                    --*) ;;
-                    -*) [[ "$t" = *f* ]] && block "git clean -f deletes untracked files" ;;
+                    --*) long_opt "$t" --force && force=1
+                        long_opt "$t" --dry-run && dry=1 ;;
+                    -*) short_opt "$t" f e && force=1
+                        short_opt "$t" n e && dry=1 ;;
                 esac
             done
+            [ $force -eq 1 ] && [ $dry -eq 0 ] && block "git clean -f deletes untracked files"
             ;;
         commit)
             local value=0
@@ -176,10 +243,10 @@ check_git() {
                 if [ $value -eq 1 ]; then value=0; continue; fi
                 case "$t" in
                     --message | --file | --reuse-message | --reedit-message | --template) value=1 ;;
-                    --*) [ $strict -eq 0 ] && [[ "$t" = --message=* || "$t" = --file=* ]] && { message=1; break; } ;;
-                    -*) [[ "$t" = *n* ]] && block "git commit -n is --no-verify and skips the repository's hooks"
+                    --*) [ $flat_pass -eq 1 ] && [[ "$t" = --message=* || "$t" = --file=* ]] && { message=1; break; } ;;
+                    -*) short_opt "$t" n mFCct && block "git commit -n is --no-verify and skips the repository's hooks"
                         if [[ "$t" = *[mFCct]* ]]; then
-                            [ $strict -eq 0 ] && [[ "$t" = *[mF]* ]] && { message=1; break; } # the rest is the message
+                            [ $flat_pass -eq 1 ] && [[ "$t" = *[mF]* ]] && { message=1; break; } # the rest is the message
                             value=1
                         fi ;;
                 esac
@@ -213,9 +280,17 @@ check_git() {
             for t in "$@"; do
                 [ "$t" = "--" ] && files=1
                 case "$t" in . | ./ | :/) [ "$sub" = checkout ] && block "git checkout . discards every uncommitted change" ;; esac
+                if [ $files -eq 0 ]; then
+                    case "$t" in
+                        --*) if long_opt "$t" --force || { [ "$sub" = switch ] && long_opt "$t" --discard-changes; }; then
+                                block "git $sub $t discards every uncommitted change"
+                            fi ;;
+                        -*) short_opt "$t" f bBcC && block "git $sub $t discards every uncommitted change" ;;
+                    esac
+                fi
                 [[ "$t" = -* ]] || last=$t
             done
-            if [ $files -eq 0 ] && [ -n "$last" ] && [ $strict -eq 0 ]; then
+            if [ $files -eq 0 ] && [ -n "$last" ]; then
                 switched_repo=$repo
                 switched_branch=$last
             fi
@@ -235,6 +310,7 @@ is_secret_env() {
     local t=${1//\\/} base prefix
     t=${t##*=}
     t=${t##*:}
+    t=${t#@}
     base=$(tr '[:upper:]' '[:lower:]' <<<"${t##*/}")
     case "$base" in
         .env*.example | .env*.sample | .env*.template | .env*.dist) return 1 ;;
@@ -289,8 +365,10 @@ check_copy() {
 
 scan() {
     dir=$cwd
+    switched_repo=""
+    switched_branch=""
     IFS=';' read -ra segments <<<"$1"
-    for segment in "${segments[@]}"; do
+    for segment in ${segments[@]+"${segments[@]}"}; do
         read -ra toks <<<"$segment"
         [ ${#toks[@]} -gt 0 ] || continue
         if [ "${toks[0]}" = "cd" ]; then
@@ -305,12 +383,14 @@ scan() {
                     [ $message -eq 1 ] && break # the rest of the segment is a commit message
                     ;;
                 rm) check_rm "${toks[@]:$((i + 1))}" ;;
+                "<") check_read 0 "${toks[@]:$((i + 1)):1}" ;;
+                GIT_CONFIG*=*) hooks_override "${toks[$i]}" && block "overriding core.hooksPath skips the repository's hooks" ;;
             esac
-            [ $strict -eq 0 ] || continue
             at_command_position "$i" || continue
             case "${toks[$i]##*/}" in
                 cat | less | more | head | tail | tac | bat | nl | strings | xxd | hexdump | od | base64 | \
-                sort | uniq | cut | paste | tee | dd | jq | yq | diff | cmp | column | fold | rev | source | .)
+                sort | uniq | cut | paste | tee | dd | jq | yq | diff | cmp | column | fold | rev | source | . | \
+                tr | wc | perl | python | python3 | ruby | node | php | curl | open | vi | vim | nvim | nano | emacs | code)
                     check_read 0 "${toks[@]:$((i + 1))}" ;;
                 grep | egrep | fgrep | rg | sed | awk)
                     check_read 1 "${toks[@]:$((i + 1))}" ;;
@@ -321,9 +401,47 @@ scan() {
     done
 }
 
-strict=0
-scan "$flat"
-strict=1
-scan "$unquoted"
+text_only() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            if | then | else | elif | do | while | until | !) shift ;;
+            *) if [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then shift; else break; fi ;;
+        esac
+    done
+    [ $# -gt 0 ] || return 0
+    case "${1##*/}" in
+        echo | printf | grep | egrep | fgrep | rg | ag | ack | gh | cd | ls | cat | head | tail | wc | \
+        sort | uniq | cut | tr | less | jq | column | test | "[" | true | :) return 0 ;;
+        git)
+            shift
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    -C) shift 2 || return 1 ;;
+                    -c* | --config-env* | --exec-path*) return 1 ;;
+                    -*) shift ;;
+                    commit | tag | log | grep | show | shortlog | notes | stash | merge) return 0 ;;
+                    *) return 1 ;;
+                esac
+            done ;;
+    esac
+    return 1
+}
+
+# The flat pass reads inside quoted strings too, for commands that may run them (bash -c,
+# eval, ssh, $(...)). Its message flag lets a -m message end the segment.
+flat_pass=0
+scan "$data"
+run_flat=0
+case "$body_free" in *"\$("* |*'`'* | *'<('* | *'>('*) run_flat=1 ;; esac
+IFS=';' read -ra segments <<<"$data"
+for segment in ${segments[@]+"${segments[@]}"}; do
+    read -ra toks <<<"$segment"
+    [ ${#toks[@]} -gt 0 ] || continue
+    text_only "${toks[@]}" || run_flat=1
+done
+if [ $run_flat -eq 1 ]; then
+    flat_pass=1
+    scan "$flat"
+fi
 
 exit 0

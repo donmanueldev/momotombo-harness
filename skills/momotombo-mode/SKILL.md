@@ -10,12 +10,12 @@ metadata:
 
 # Momotombo mode
 
-Ship less code of higher quality, and prove it works. The playbook, principle, and kitchen files live next to this file: `playbooks/<name>.md`, `principles/<name>.md`, and `kitchens/<stack>.md` (`kitchens/laravel.md`, `kitchens/php.md`, `kitchens/react.md`, `kitchens/expo.md`, `kitchens/go.md`, `kitchens/rust.md`, `kitchens/android.md`, `kitchens/ios.md`: the lint, analysis, and check setup per stack). Read only the kitchen and docs for the stack of the files you touch; never load the others.
+Ship less code of higher quality, and prove it works. The playbook, principle, and kitchen files live next to this file: `playbooks/<name>.md`, `principles/<name>.md`, and `kitchens/<stack>.md` (`kitchens/laravel.md`, `kitchens/php.md`, `kitchens/react.md`, `kitchens/expo.md`, `kitchens/go.md`, `kitchens/rust.md`, `kitchens/android.md`, `kitchens/ios.md`: the lint, analysis, and check setup per stack). Read only the kitchen and docs for the stack of the files you touch; never load the others. A kitchen's `Setup` section is for `playbooks/setup-kitchen.md`; while coding in a configured project, read only its other sections.
 
 ## Start
 
 1. Say the goal and the smallest change that meets it in one line, then proceed.
-2. Read the project's `AGENTS.md`, the rules in `.ai/rules/index.md` (Laravel Boost) that match the files you'll touch, and only the `docs/` its map lists for this task. Use the stack's official skills and, in Laravel, Boost's `search-docs`. The code, the docs, and live sources are the truth; memory is not.
+2. Follow the project's `AGENTS.md` (already loaded), read the rules in `.ai/rules/index.md` (Laravel Boost) that match the files you'll touch, and only the `docs/` its map lists for this task. Use the stack's official skills and, in Laravel, Boost's `search-docs`. The code, the docs, and live sources are the truth; memory is not.
 3. Pick the playbook, copy its steps into your todo list, and follow them.
 
 ## Playbooks
@@ -23,10 +23,11 @@ Ship less code of higher quality, and prove it works. The playbook, principle, a
 | Playbook | When |
 |---|---|
 | `playbooks/investigate.md` | A question: how does X work, why is Y like this. No edits. |
+| (no playbook) | A trivial change: copy, a config value, a one-line fix. Change it, add or adjust the test if behavior changed, run the fast check, reply. No todo list, docs, or production-ready. |
 | `playbooks/bug-fix.md` | Something is broken. |
 | `playbooks/feature.md` | New or changed behavior that fits in existing modules. Built test-first. |
-| `playbooks/ui.md` | A screen or component is created or changes. Used from `feature` and `big-feature`. |
-| `playbooks/big-feature.md` | A new data model, auth rule, or several screens. |
+| `playbooks/ui.md` | A screen or component is created or changes (its "Size it" step keeps a small tweak small). |
+| `playbooks/big-feature.md` | Three or more vertical slices, a new data model, or a migration on shared data. |
 | `playbooks/refactor.md` | Change structure without changing behavior. |
 | `playbooks/perf.md` | Something measured is slow. |
 | `playbooks/production-ready.md` | The team lead's pass at the end of a feature or big feature, and before integrating: users and roles, security, database, backend, frontend, devops. Only the lenses the change touched. |
@@ -101,9 +102,7 @@ Read a principle's file in full the first time it applies in a session. In your 
   - Mobile screen (Expo, React Native, native Android or iOS): drive it with argent on a local simulator or emulator: `argent-react-native-app-workflow` to start the app, `argent-test-ui-flow` to drive and screenshot it, and `argent-create-e2e` to save the flow as an e2e test that runs again later. Never a billed cloud simulator (`simulator_start`) when a local one exists.
   - "Inconclusive" or the wrong surface is not a pass.
 - Run the full check command only in `playbooks/integrate.md`, in the background.
-- The comment guard hook reports comments an edit adds. Act on it in the same turn: remove them, or keep one that fits a `code-says-what` exception and say which.
-- A hook formats every edited file with the project's formatter; don't run the formatter by hand. The quality gate runs when you stop, on what this session changed: it blocks on added comments, on code changed without a test (once; say why if nothing is testable), and on a failing fast check. Treat its findings like a failing test.
-
+- The hooks (comment guard, format on edit, quality gate) are described in the global instructions, under Safety. Don't run the formatter by hand, and treat a hook finding like a failing test.
 ## Reply
 
 Lead with the result. Give each claim its evidence (command output, a screenshot, a value read) or label it inferred. Short sentences. No option menus for work the user already asked for, and never hand the user a check you could run.

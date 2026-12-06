@@ -27,6 +27,15 @@ init() {
     "$PROJECT_DIR/bin/harness" init "$APP" "$@"
 }
 
+snapshot() {
+    find "$1" -path "$1/.git" -prune -o -print | LC_ALL=C sort | while IFS= read -r path; do
+        if [ -L "$path" ]; then echo "$path -> $(readlink "$path")"
+        elif [ -f "$path" ]; then echo "$path $(cksum < "$path")"
+        else echo "$path"
+        fi
+    done
+}
+
 laravel_app() {
     echo '{"require": {"laravel/framework": "^12.0"}}' > "$APP/composer.json"
     echo '{"scripts": {"build": "vite build", "lint": "eslint ."}}' > "$APP/package.json"
@@ -167,9 +176,55 @@ laravel_app() {
     grep -qx "# my agents" "$APP/AGENTS.md" || return 1
     grep -qx "mine" "$APP/docs/backend/thin-controllers-and-actions.md" || return 1
 
+    before=$(snapshot "$APP")
     run init
     [[ "$output" != *"✓ "* ]] || return 1
+    [[ "$(snapshot "$APP")" == "$before" ]] || { diff <(echo "$before") <(snapshot "$APP"); return 1; }
     [[ "$(grep -c 'skills@' "$STUB_LOG")" -eq 1 ]] || return 1
+}
+
+@test "init warns about a dangling CLAUDE.md link and finishes" {
+    ln -s gone.md "$APP/CLAUDE.md"
+    run init --no-codely
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"CLAUDE.md links to gone.md"* ]] || { echo "$output"; return 1; }
+    [[ "$(readlink "$APP/CLAUDE.md")" == "gone.md" ]] || return 1
+    [[ -f "$APP/AGENTS.md" ]] || return 1
+}
+
+@test "a Swift server package is not an iOS app; an iOS platform or an Xcode workspace is" {
+    echo 'let package = Package(name: "Server", platforms: [.macOS(.v14)])' > "$APP/Package.swift"
+    run init --no-codely --dry-run
+    [[ "$output" == *"stack: none detected"* ]] || { echo "$output"; return 1; }
+
+    echo 'let package = Package(name: "App", platforms: [.iOS(.v17)])' > "$APP/Package.swift"
+    run init --no-codely --dry-run
+    [[ "$output" == *"stack: ios"* ]] || { echo "$output"; return 1; }
+
+    rm "$APP/Package.swift" && mkdir "$APP/App.xcworkspace"
+    run init --no-codely --dry-run
+    [[ "$output" == *"stack: ios"* ]] || { echo "$output"; return 1; }
+}
+
+@test "a bare React Native app gets a note instead of the web react stack" {
+    echo '{"dependencies": {"react": "19.0.0", "react-native": "0.80.0"}}' > "$APP/package.json"
+    run init --no-codely --dry-run
+    [[ "$output" == *"stack: none detected"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"bare React Native"* ]] || { echo "$output"; return 1; }
+}
+
+@test "Laravel in require-dev counts as Laravel" {
+    echo '{"require": {"php": "^8.4"}, "require-dev": {"laravel/framework": "^12.0"}}' > "$APP/composer.json"
+    run init --no-codely --dry-run
+    [[ "$output" == *"stack: laravel"* ]] || { echo "$output"; return 1; }
+}
+
+@test "the docs map encodes spaces in link targets" {
+    echo "# mine" > "$APP/AGENTS.md"
+    mkdir -p "$APP/docs"
+    echo "# My notes" > "$APP/docs/my notes.md"
+    run init --no-codely --dry-run
+    [[ "$output" == *"- [My notes](docs/my%20notes.md)"* ]] || { echo "$output"; return 1; }
 }
 
 @test "init refuses to merge a standalone CLAUDE.md" {

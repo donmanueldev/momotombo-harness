@@ -33,3 +33,17 @@ teardown() {
     run "$PROJECT_DIR/tests/evals/score.sh" "$APP" "$BASE" one
     [[ "$(jq -c '[.comments, .regex, .source_files, .test_files, .check]' <<<"$output")" == '[0,0,1,1,"fail"]' ]] || { echo "$output"; return 1; }
 }
+
+@test "scorer reads the diff the same way whatever the user's git config" {
+    mkdir -p "$APP/src"
+    printf 'export const one = 1;\n' > "$APP/src/one.ts"
+    git -C "$APP" add -A
+    git -C "$APP" -c user.email=t@t -c user.name=t commit -qm one
+    base=$(git -C "$APP" rev-parse HEAD)
+    git -C "$APP" config diff.noprefix true
+    git -C "$APP" config color.ui always
+    printf 'export const one = 1; // one\n' > "$APP/src/one.ts"
+    printf 'export const tres = 3; // tres\n' > "$APP/src/café.ts"
+    run "$PROJECT_DIR/tests/evals/score.sh" "$APP" "$base" config
+    [[ "$(jq -c '[.comments, .source_files]' <<<"$output")" == '[2,2]' ]] || { echo "$output"; return 1; }
+}

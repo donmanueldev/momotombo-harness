@@ -3,8 +3,10 @@
 # Reads "path<TAB>+line" for added lines and "path<TAB>-line" for removed ones, and prints
 # "- path: comment" for each comment that was added (not just moved), at most 10.
 set -euo pipefail
+# shellcheck source=global/hooks/paths.sh
+. "$(dirname "$(readlink "$0" || echo "$0")")/paths.sh"
 
-exec awk -F'\t' '
+SKIP="$skip_re" exec awk '
     function ext(path,    e) { e = tolower(path); sub(/.*\//, "", e); if (e ~ /\.blade\.php$/) return "blade"; sub(/.*\./, "", e); return e }
     function family(e) {
         if (e ~ /^(js|jsx|ts|tsx|mjs|cjs|go|rs|swift|kt|kts|java|dart|c|cc|cpp|h|m|mm|cs)$/) return "c"
@@ -39,13 +41,13 @@ exec awk -F'\t' '
         body = c; gsub(/^[ \t]*(\/\/+|\/\*+|\*+|#+|<!--|\{\{--)[ \t]*/, "", body); gsub(/[ \t]*(\*\/|-->|--\}\})[ \t]*$/, "", body)
         if (body == "" || body == "*") return 1
         if (body ~ /^@(param|return|var|template|extends|implements|property|method|throws|use|mixin|see|deprecated|internal|api|phpstan|psalm)/) return 1
-        if (body ~ /(eslint-|prettier-ignore|biome-ignore|@ts-|phpstan-|phpcs:|noqa|type: ignore|pyright:|ruff:|istanbul ignore|c8 ignore|SPDX-|[Cc]opyright|[Ll]icense|https?:\/\/)/) return 1
-        if (body ~ /^-\*-/) return 1
+        if (body ~ /(eslint-|prettier-ignore|biome-ignore|@ts-|phpstan-|phpcs:|noqa|type: ignore|pyright:|ruff:|istanbul ignore|c8 ignore|swiftlint:|nolint|SPDX-|[Cc]opyright|[Ll]icense|https?:\/\/)/) return 1
+        if (body ~ /^(-\*-|<reference |go:[a-z]+|\+build |MARK:|#?(end)?region([ \t]|$)|frozen_string_literal:|pragma: no cover)/) return 1
         return 0
     }
     {
-        path = $1; kind = substr($2, 1, 1); line = substr($2, 2)
-        if (path ~ /(^|\/)(node_modules|vendor|dist|build|\.next|storage)\//) next
+        tab = index($0, "\t"); path = substr($0, 1, tab - 1); kind = substr($0, tab + 1, 1); line = substr($0, tab + 2)
+        if (path ~ ENVIRON["SKIP"]) next
         fam = family(ext(path)); if (fam == "") next
         c = comment(line, fam); if (c == "") next
         key = path SUBSEP c

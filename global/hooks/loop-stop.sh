@@ -10,8 +10,13 @@ cwd=$(jq -r '.cwd // empty' <<<"$input")
 [ -n "$cwd" ] && [ -d "$cwd" ] || exit 0
 cd "$cwd"
 root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
-file="${XDG_STATE_HOME:-$HOME/.local/state}/momotombo-harness/loops/$(tr -c 'A-Za-z0-9._\n' '-' <<<"$root").json"
+key="$(tr -c 'A-Za-z0-9._\n' '-' <<<"$root")-$(printf '%s' "$root" | cksum | cut -d' ' -f1)"
+file="${XDG_STATE_HOME:-$HOME/.local/state}/momotombo-harness/loops/$key.json"
 [ -f "$file" ] || exit 0
+if [ -n "$(find "$file" -mmin +720)" ]; then
+    rm -f "$file"
+    exit 0
+fi
 
 goal=$(jq -r .goal "$file")
 done_command=$(jq -r .done "$file")

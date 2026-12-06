@@ -40,6 +40,13 @@ The team lead's pass before work is called done: would this survive real users, 
 - CI runs the project's full check. (The full check itself runs in `playbooks/integrate.md`, not here.)
 - A new external dependency (service, queue, bucket) is documented in `AGENTS.md`, with how to run it locally.
 
+**Other stacks**: the lenses above name Laravel tools; apply their equivalent, plus:
+- Go: request structs validated at the handler, a `context` deadline on every outbound call and query, placeholders only in SQL, `go test -race` green.
+- Rust: no `unsafe` without a stated safety invariant and a test, compile-time checked queries (`sqlx` macros), timeouts on HTTP clients, secrets wrapped so they never print (`secrecy`).
+- Android: no exported component without a permission, cleartext traffic off, secrets in the Keystore, R8 on in release builds, no personal data in Logcat.
+- iOS: App Transport Security left on, secrets in the Keychain, personal data logged only with `privacy: .private`, file data protection set.
+- Expo: no secrets in `EXPO_PUBLIC_*`, tokens in `expo-secure-store`, deep link parameters validated, update code signing on for over-the-air updates.
+
 ## Steps
 
 1. List the layers the diff touched.

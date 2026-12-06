@@ -1,8 +1,10 @@
-# Momotombo harness command policy for Codex. The PreToolUse guard hook covers more
-# variants; these prefix rules are the second line of defense. Strictest match wins.
+# Momotombo harness command policy for Codex. The PreToolUse guard hook is the real enforcement:
+# prefix rules have no wildcards, so a flag after an arbitrary argument (git push origin x --force,
+# git commit -m x --no-verify) only the guard sees. These rules are the second line of defense.
+# Strictest match wins.
 
 prefix_rule(
-    pattern = ["git", "push", ["--force", "-f", "--force-with-lease"]],
+    pattern = ["git", "push", ["--force", "-f", "--force-with-lease", "--force-if-includes", "-fu", "-uf"]],
     decision = "forbidden",
     justification = "Force-push rewrites shared history. Open a PR or ask the user.",
     match = [["git", "push", "--force"], ["git", "push", "-f", "origin", "x"]],
@@ -10,31 +12,81 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["git", "reset", "--hard"],
+    pattern = ["git", "push", ["origin", "upstream", "-u", "--set-upstream"], ["--force", "-f", "--force-with-lease", "--force-if-includes"]],
+    decision = "forbidden",
+    justification = "Force-push rewrites shared history. Open a PR or ask the user.",
+    match = [["git", "push", "origin", "--force", "x"], ["git", "push", "-u", "-f"]],
+    not_match = [["git", "push", "origin", "feature/x"]],
+)
+
+prefix_rule(
+    pattern = ["git", "reset", ["--hard", "--har", "--ha"]],
     decision = "forbidden",
     justification = "Discards uncommitted work. Ask the user to run it.",
-    match = [["git", "reset", "--hard", "HEAD~1"]],
+    match = [["git", "reset", "--hard", "HEAD~1"], ["git", "reset", "--har"]],
     not_match = [["git", "reset", "--soft", "HEAD~1"]],
 )
 
 prefix_rule(
-    pattern = ["git", "clean", ["-f", "-fd", "-fdx", "-xdf", "-df"]],
+    pattern = ["git", "clean", ["-f", "--force", "-ff", "-fd", "-df", "-fx", "-xf", "-fX", "-Xf", "-fdx", "-fxd", "-dfx", "-dxf", "-xdf", "-xfd"]],
     decision = "forbidden",
     justification = "Deletes untracked files permanently.",
-    match = [["git", "clean", "-fd"]],
+    match = [["git", "clean", "-fd"], ["git", "clean", "-fx"]],
     not_match = [["git", "clean", "-n"]],
 )
 
 prefix_rule(
-    pattern = ["git", "push", "origin", ["main", "master"]],
+    pattern = ["git", "clean", ["-d", "-x", "-X", "-q", "-dx", "-xd"], ["-f", "--force", "-fd", "-df", "-fx", "-xf"]],
+    decision = "forbidden",
+    justification = "Deletes untracked files permanently.",
+    match = [["git", "clean", "-d", "-f"]],
+    not_match = [["git", "clean", "-d", "-n"]],
+)
+
+prefix_rule(
+    pattern = ["git", "push", ["origin", "upstream"], ["main", "master", "HEAD:main", "HEAD:master"]],
     decision = "forbidden",
     justification = "Never push directly to main. Open a pull request.",
-    match = [["git", "push", "origin", "main"]],
+    match = [["git", "push", "origin", "main"], ["git", "push", "origin", "HEAD:main"]],
     not_match = [["git", "push", "origin", "main-fixes"]],
 )
 
 prefix_rule(
-    pattern = ["git", "commit", "--no-verify"],
+    pattern = ["git", "push", ["-u", "--set-upstream"], ["origin", "upstream"], ["main", "master"]],
+    decision = "forbidden",
+    justification = "Never push directly to main. Open a pull request.",
+    match = [["git", "push", "-u", "origin", "main"]],
+    not_match = [["git", "push", "-u", "origin", "feature/x"]],
+)
+
+prefix_rule(
+    pattern = ["git", "commit", ["--no-verify", "-n", "-nm", "-an", "-na", "-anm", "-nam"]],
     decision = "forbidden",
     justification = "Don't skip the repository's hooks.",
+    match = [["git", "commit", "--no-verify", "-m", "x"], ["git", "commit", "-nm", "x"]],
+    not_match = [["git", "commit", "-m", "x"]],
+)
+
+prefix_rule(
+    pattern = ["git", "commit", ["-a", "--all", "--amend"], ["--no-verify", "-n"]],
+    decision = "forbidden",
+    justification = "Don't skip the repository's hooks.",
+    match = [["git", "commit", "-a", "--no-verify"]],
+    not_match = [["git", "commit", "-a", "-m", "x"]],
+)
+
+prefix_rule(
+    pattern = ["git", "checkout", ["-f", "--force"]],
+    decision = "forbidden",
+    justification = "Discards every uncommitted change. Ask the user to run it.",
+    match = [["git", "checkout", "-f", "main"]],
+    not_match = [["git", "checkout", "-b", "feature/x"]],
+)
+
+prefix_rule(
+    pattern = ["git", "switch", ["-f", "--force", "--discard-changes"]],
+    decision = "forbidden",
+    justification = "Discards every uncommitted change. Ask the user to run it.",
+    match = [["git", "switch", "--discard-changes", "main"]],
+    not_match = [["git", "switch", "-c", "feature/x"]],
 )

@@ -18,6 +18,14 @@ decision() {
     [[ "$(decision git reset --hard HEAD)" == forbidden ]] || return 1
     [[ "$(decision git clean -fd)" == forbidden ]] || return 1
     [[ "$(decision git commit --no-verify -m x)" == forbidden ]] || return 1
+    [[ "$(decision git push origin --force x)" == forbidden ]] || return 1
+    [[ "$(decision git push -u origin main)" == forbidden ]] || return 1
+    [[ "$(decision git reset --har)" == forbidden ]] || return 1
+    [[ "$(decision git clean -fx)" == forbidden ]] || return 1
+    [[ "$(decision git clean -d -f)" == forbidden ]] || return 1
+    [[ "$(decision git commit -a --no-verify)" == forbidden ]] || return 1
+    [[ "$(decision git checkout -f main)" == forbidden ]] || return 1
+    [[ "$(decision git switch --discard-changes main)" == forbidden ]] || return 1
 }
 
 @test "codex rules allow everyday git" {
@@ -26,6 +34,10 @@ decision() {
     [[ "$(decision git push origin main-fixes)" == allowed ]] || return 1
     [[ "$(decision git reset --soft HEAD~1)" == allowed ]] || return 1
     [[ "$(decision git clean -n)" == allowed ]] || return 1
+    [[ "$(decision git clean -d -n)" == allowed ]] || return 1
+    [[ "$(decision git checkout -b feature/x)" == allowed ]] || return 1
+    [[ "$(decision git switch -c feature/x)" == allowed ]] || return 1
+    [[ "$(decision git push origin feature/x)" == allowed ]] || return 1
 }
 
 @test "guard blocks with Codex's PreToolUse payload (no cwd)" {

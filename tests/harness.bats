@@ -33,6 +33,15 @@ harness() {
     "$REPO/bin/harness" "$@"
 }
 
+snapshot() {
+    find "$1" | LC_ALL=C sort | while IFS= read -r path; do
+        if [ -L "$path" ]; then echo "$path -> $(readlink "$path")"
+        elif [ -f "$path" ]; then echo "$path $(cksum < "$path")"
+        else echo "$path"
+        fi
+    done
+}
+
 @test "install links skills for both agents, instructions, agents, rules, and hooks" {
     run harness install
     [[ "$status" -eq 0 ]] || return 1
@@ -50,19 +59,79 @@ harness() {
 }
 
 @test "install is idempotent and quiet the second time" {
+    mkdir -p "$HOME/.claude"
+    echo '{"theme": "dark"}' > "$HOME/.claude/settings.json"
     harness install
+    before=$(snapshot "$HOME")
     run harness install
     [[ "$status" -eq 0 ]] || return 1
     [[ "$output" != *"✓ ~/"* ]] || return 1
+    [[ "$(snapshot "$HOME")" == "$before" ]] || { diff <(echo "$before") <(snapshot "$HOME"); return 1; }
     run harness status
     [[ "$status" -eq 0 ]] || return 1
 }
 
-@test "dry run changes nothing" {
-    run harness install --dry-run
+@test "dry run changes nothing in HOME" {
+    mkdir -p "$HOME/.claude"
+    echo "mine" > "$HOME/.claude/CLAUDE.md"
+    echo '{"theme": "dark"}' > "$HOME/.claude/settings.json"
+    before=$(snapshot "$HOME")
+    run harness install --dry-run --force
     [[ "$status" -eq 0 ]] || return 1
     [[ "$output" == *"[dry-run] would link ~/.claude/skills/demo"* ]] || return 1
-    [[ ! -e "$HOME/.claude" ]] || return 1
+    [[ "$output" == *"[dry-run] would back up and replace ~/.claude/CLAUDE.md"* ]] || return 1
+    [[ "$(snapshot "$HOME")" == "$before" ]] || { diff <(echo "$before") <(snapshot "$HOME"); return 1; }
+}
+
+@test "dry run takes the real run's decisions and reports only real changes" {
+    mkdir -p "$HOME/.claude"
+    echo "mine" > "$HOME/.claude/CLAUDE.md"
+    run harness install --dry-run < /dev/null
+    [[ "$output" == *"~/.claude/CLAUDE.md exists and differs (kept"* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"would back up and replace ~/.claude/CLAUDE.md"* ]] || return 1
+
+    harness install --force
+    run harness install --dry-run
+    [[ "$status" -eq 0 ]] || return 1
+    [[ "$output" != *"[dry-run]"* ]] || { echo "$output"; return 1; }
+}
+
+@test "dry run skips a path that resolves to the source through a linked parent folder" {
+    mkdir -p "$HOME/.claude"
+    ln -s "$REPO/global/claude/agents" "$HOME/.claude/agents"
+    run harness install --dry-run --force
+    [[ "$status" -eq 0 ]] || return 1
+    [[ "$output" != *"~/.claude/agents/git-ops.md"* ]] || { echo "$output"; return 1; }
+}
+
+@test "a file that can't be backed up stops the install and is never replaced or recorded" {
+    mkdir -p "$HOME/.claude"
+    echo "mine" > "$HOME/.claude/CLAUDE.md"
+    chmod 000 "$HOME/.claude/CLAUDE.md"
+    run harness install --force
+    chmod 644 "$HOME/.claude/CLAUDE.md"
+    [[ "$status" -ne 0 ]] || return 1
+    [[ "$output" == *"could not back up ~/.claude/CLAUDE.md"* ]] || { echo "$output"; return 1; }
+    [[ ! -L "$HOME/.claude/CLAUDE.md" ]] || return 1
+    grep -qx "mine" "$HOME/.claude/CLAUDE.md" || return 1
+    for manifest in "$HOME/.local/state/momotombo-harness/backups"/*/manifest.json; do
+        [ -f "$manifest" ] || continue
+        ! jq -e '.items | index(".claude/CLAUDE.md")' "$manifest" >/dev/null || return 1
+    done
+}
+
+@test "settings that are not a JSON object are left unchanged, and an empty file counts as {}" {
+    mkdir -p "$HOME/.claude"
+    echo '[]' > "$HOME/.claude/settings.json"
+    run harness install
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"settings.json is not a JSON object; left unchanged"* ]] || { echo "$output"; return 1; }
+    [[ "$(cat "$HOME/.claude/settings.json")" == "[]" ]] || return 1
+
+    : > "$HOME/.claude/settings.json"
+    run harness install
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    jq -e '.model == "opus"' "$HOME/.claude/settings.json" >/dev/null || return 1
 }
 
 @test "conflicts are kept without --force and replaced with a backup with --force" {
@@ -242,6 +311,59 @@ harness() {
 
     run jq -e '[.hooks.Stop[].hooks[]] | (map(select(.command == "loop-stop.sh")) | map(.timeout)) == [3600] and (map(.command) | index("notify")) != null' "$HOME/.claude/settings.json"
     [[ "$status" -eq 0 ]] || { cat "$HOME/.claude/settings.json"; return 1; }
+}
+
+@test "a harness hook whose command changed is replaced, and one dropped from the settings is removed" {
+    mkdir -p "$HOME/.claude"
+    touch "$REPO/global/hooks/quality-gate.sh"
+    echo '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash \"$HOME/.claude/hooks/loop-stop.sh\" --new"}]}]}}' > "$REPO/global/claude/settings.json"
+    echo '{"hooks": {
+        "Stop": [{"hooks": [{"type": "command", "command": "\"$HOME/.claude/hooks/loop-stop.sh\""}, {"type": "command", "command": "notify"}]}],
+        "SessionStart": [{"hooks": [{"type": "command", "command": "\"$HOME/.claude/hooks/quality-gate.sh\""}]}]}}' > "$HOME/.claude/settings.json"
+
+    harness install
+
+    run jq -e '([.hooks.Stop[].hooks[].command] | sort) == (["bash \"$HOME/.claude/hooks/loop-stop.sh\" --new", "notify"] | sort)
+        and (has("SessionStart") | not) and (.hooks | has("SessionStart") | not)' "$HOME/.claude/settings.json"
+    [[ "$status" -eq 0 ]] || { cat "$HOME/.claude/settings.json"; return 1; }
+}
+
+@test "undo restores the newest of two backups made in the same second" {
+    backups="$HOME/.local/state/momotombo-harness/backups"
+    for name in 20260101_000000:older 20260101_000000-1:newer; do
+        dir="$backups/${name%%:*}"
+        mkdir -p "$dir/.claude"
+        echo "${name#*:}" > "$dir/.claude/CLAUDE.md"
+        echo '{"timestamp": "t", "operation": "install", "items": [".claude/CLAUDE.md"]}' > "$dir/manifest.json"
+    done
+    run harness undo --yes
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    grep -qx "newer" "$HOME/.claude/CLAUDE.md" || return 1
+}
+
+@test "skill packs skip comment and blank lines and read a last line without a newline" {
+    mkdir -p "$TEST_TMP/bin"
+    printf '#!/bin/sh\necho "$*" >> "%s/npx-calls"\n' "$TEST_TMP" > "$TEST_TMP/bin/npx"
+    chmod +x "$TEST_TMP/bin/npx"
+    printf '# packs from other authors\n\nowner/repo alpha' > "$REPO/global/skill-packs.txt"
+
+    PATH="$TEST_TMP/bin:$PATH" run harness install
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    [[ "$(cat "$TEST_TMP/npx-calls")" == *"add owner/repo --skill alpha "* ]] || { cat "$TEST_TMP/npx-calls"; return 1; }
+    ! grep -q -- "add #" "$TEST_TMP/npx-calls" || return 1
+}
+
+@test "codex-agents removes generated agents whose Claude agent is gone and keeps hand-written ones" {
+    printf -- '---\nname: planner\ndescription: Plan\nmodel: opus\n---\nBody\n' > "$REPO/global/claude/agents/planner.md"
+    harness codex-agents
+    [[ -f "$REPO/global/codex/agents/planner.toml" ]] || return 1
+    echo 'name = "hand"' > "$REPO/global/codex/agents/hand.toml"
+    rm "$REPO/global/claude/agents/planner.md"
+
+    run harness codex-agents
+    [[ "$status" -eq 0 ]] || return 1
+    [[ ! -e "$REPO/global/codex/agents/planner.toml" ]] || return 1
+    [[ -f "$REPO/global/codex/agents/git-ops.toml" && -f "$REPO/global/codex/agents/hand.toml" ]] || return 1
 }
 
 @test "a symlinked settings file is replaced, never written through, and undo brings the link back" {
@@ -448,7 +570,7 @@ harness() {
 @test "check --fast --list picks the suites that cover the changed files" {
     git -C "$REPO" init -q
     mkdir -p "$REPO/tests"
-    touch "$REPO/tests/hooks.bats" "$REPO/tests/gate.bats" "$REPO/tests/init.bats"
+    touch "$REPO/tests/hooks.bats" "$REPO/tests/gate.bats" "$REPO/tests/init.bats" "$REPO/tests/harness.bats" "$REPO/tests/loop.bats"
     run harness check --fast --list
     [[ "$output" == *"tests/gate.bats"* && "$output" == *"tests/harness.bats"* ]] || { echo "$output"; return 1; }
 
@@ -461,4 +583,27 @@ harness() {
     echo "# doc" > "$REPO/project/docs/new.md"
     run harness check --fast --list
     [[ "$output" == $'tests/hooks.bats\ntests/init.bats' ]] || { echo "$output"; return 1; }
+}
+
+@test "check --fast skips deleted suites, and a change to bin/harness runs the gate suite" {
+    git -C "$REPO" init -q
+    mkdir -p "$REPO/tests"
+    touch "$REPO/tests/harness.bats" "$REPO/tests/init.bats" "$REPO/tests/loop.bats" "$REPO/tests/gate.bats"
+    git -C "$REPO" add -A
+    git -C "$REPO" -c user.email=t@t -c user.name=t commit -qm base
+
+    git -C "$REPO" rm -q tests/loop.bats
+    run harness check --fast --list
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "$output"; return 1; }
+
+    echo "# change" >> "$REPO/bin/harness"
+    run harness check --fast --list
+    [[ "$output" == $'tests/gate.bats\ntests/harness.bats\ntests/init.bats' ]] || { echo "$output"; return 1; }
+}
+
+@test "check --help and loop --help print the help" {
+    run harness check --help
+    [[ "$status" -eq 0 && "$output" == *"harness check [--fast] [--list]"* ]] || { echo "$output"; return 1; }
+    run harness loop --help
+    [[ "$status" -eq 0 && "$output" == *"harness loop start"* ]] || { echo "$output"; return 1; }
 }

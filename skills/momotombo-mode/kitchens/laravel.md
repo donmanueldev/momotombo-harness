@@ -27,9 +27,10 @@ Verified against the Laravel 13, Larastan, Rector, rector-laravel, and Pest docs
    Strict models: in `AppServiceProvider::boot()`, `Model::shouldBeStrict(! $this->app->isProduction());`. Browser tests: `composer require --dev pestphp/pest-plugin-browser`, `npm install -D playwright`, `npx playwright install chromium`; one browser test per main user flow in `tests/Browser/`, using `visit()` and `assertNoJavaScriptErrors()`.
 5. Add the scripts to `composer.json`:
    ```json
-   "check": ["pint --test", "phpstan analyse --memory-limit=1G", "rector --dry-run", "npx jscpd", "pest --parallel"],
-   "check:fast": ["pint --dirty --test", "pest --parallel"]
+   "check": ["pint --test", "phpstan analyse --memory-limit=1G", "rector --dry-run", "npx jscpd", "pest --parallel", "@composer audit"],
+   "check:fast": ["pint --dirty --test", "phpstan analyse --memory-limit=1G", "pest --parallel"]
    ```
+   PHPStan keeps a result cache, so the fast check re-analyses only what changed. jscpd here covers `app` and `resources/js`, so leave it out of `package.json`. The React side (`resources/js`) follows `kitchens/react.md`; add `npm audit --omit=dev` to `check` there.
    `pest --dirty` would only run test files you changed, missing the tests for changed source; if the full suite takes over a minute in parallel, use `pest --dirty` and also run the tests that cover the files you touched.
 6. Existing code: run `vendor/bin/rector` once and review the diff as its own commit. Then, with the user's approval, run `vendor/bin/phpstan analyse --generate-baseline` and add `phpstan-baseline.neon` to the `includes` of `phpstan.neon.dist`, so new code meets level 8 while the backlog shrinks.
 7. Name both commands in the project's `AGENTS.md` (`**Check:**` and `**Fast check:**`).

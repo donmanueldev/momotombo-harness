@@ -10,7 +10,7 @@ Talk to the user in their language (usually Spanish). Everything versioned is in
 
 For every task that investigates, changes, fixes, refactors, speeds up, or integrates code, follow the **`momotombo-mode`** skill: it picks the playbook and holds the code, test, architecture, and security principles. Do the work in the main session.
 
-Before the first edit, check the branch. On `main`, `master`, or `develop`, or on a branch with unrelated commits, create a `feature/*` or `bugfix/*` branch first.
+Before the first edit, check the branch. On `main`, `master`, or `develop`, or on a branch with unrelated commits, create a branch first: `feature/*`, `bugfix/*`, `refactor/*`, `chore/*`, or `docs/*`, matching the change.
 
 ## Stack
 
@@ -39,7 +39,7 @@ Use a subagent only to keep bulk reading out of the main context, to run indepen
 | Find comments that don't earn their place | `comment-sicko` | sonnet | session model, medium |
 | Independent code task run in parallel | `worker` | opus | session model, high |
 
-Commits and PRs go through `git-ops` (or `/commit` and `/open-pr` in Claude).
+Commits and PRs go through `git-ops`: spawn it by name. `/commit` and `/open-pr` are the user's shortcuts to it in Claude.
 
 ## Verification
 
@@ -54,7 +54,7 @@ Builds, installs, test suites, migrations, Docker, deploys (subagents too):
 
 ## Safety
 
-- The comment guard reports comments an edit adds: remove them, or keep one that fits an exception and say which.
+- The comment guard reports comments an edit adds: remove them in the same turn, or keep one that fits an exception in `momotombo-mode` `principles/code-says-what.md` and say which.
 - Edited files are formatted by a hook. Before you stop, the quality gate checks what this session changed (comments, a test changed alongside the code, the fast check) and sends you back if it fails: fix the code, never the check.
 - The guard hook (`guard-bash.sh`, Claude and Codex, backed by Codex `.rules`) blocks force-pushes, skipping hooks, `reset --hard`, `clean -f`, discarding all changes, pushes to main, commits and merges on main/master/develop, recursive deletes of `/`, `~`, or `.`, and printing `.env` files. Don't work around it; ask the user.
 - Never read or print `.env` files, keys, or tokens.

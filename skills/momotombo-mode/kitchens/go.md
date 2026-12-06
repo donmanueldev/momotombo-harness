@@ -38,7 +38,7 @@ Verified against the Go, golangci-lint v2, and govulncheck docs (December 2026).
    Run `golangci-lint config verify`. The `comments` preset turns off the doc-comment rules (`revive` `exported` and `package-comments`), which would demand the comments `principles/code-says-what.md` and the quality gate reject. A published library that needs godoc can drop it.
 3. One check command, in a `Makefile` or `Taskfile.yml`:
    - check: `golangci-lint fmt --diff && golangci-lint run && go test -race ./... && go tool govulncheck ./...`
-   - fast check: `golangci-lint run --new-from-rev=origin/main && go test ./...`
+   - fast check: `golangci-lint run --new-from-rev=HEAD && go test ./...`
 4. Name both in the project's `AGENTS.md` (`**Check:**` and `**Fast check:**`).
 5. Prove it: add an unchecked `err`, an unused function, and an unformatted file; the check must fail. Revert them.
 

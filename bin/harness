@@ -52,19 +52,19 @@ backup_item() {
     [ -z "$backup_path" ] && backup_path=$(create_backup)
     local rel="${src#"$HOME"/}"
     local dest="$backup_path/$rel"
-    mkdir -p "$(dirname "$dest")"
-    if [ -L "$src" ]; then
-        readlink "$src" > "$dest.symlink"
-    elif [ -d "$src" ]; then
-        cp -R "$src" "$dest"
-    else
-        cp "$src" "$dest"
+    if ! { mkdir -p "$(dirname "$dest")" &&
+           if [ -L "$src" ]; then readlink "$src" > "$dest.symlink"
+           elif [ -d "$src" ]; then cp -R "$src" "$dest"
+           else cp "$src" "$dest"
+           fi; }; then
+        die "could not back up $(pretty "$src"); it was left in place and the install stopped"
     fi
     backed_up+=("$rel")
     # Rewritten after every item, so an aborted install still leaves a restorable backup.
     jq -n --arg op install --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg host "$(hostname)" \
         '{timestamp: $ts, operation: $op, items: $ARGS.positional, hostname: $host}' \
-        --args "${backed_up[@]}" > "$backup_path/manifest.json"
+        --args "${backed_up[@]}" > "$backup_path/manifest.json" ||
+        die "could not write the backup manifest in $(pretty "$backup_path"); the install stopped"
 }
 
 report_backup() {
@@ -93,13 +93,14 @@ has_conflict() {
 resolve_conflict() {
     local src="$1" dest="$2"
     if $FORCE; then
-        backup_item "$dest"
+        $DRY_RUN || backup_item "$dest"
         return 0
     fi
     if [ ! -t 0 ]; then
         skip "$(pretty "$dest") exists and differs (kept; re-run with --force to replace it, with a backup)"
         return 1
     fi
+    if $DRY_RUN; then dry "would ask whether to replace $(pretty "$dest")"; return 1; fi
     echo ""
     warn "$(pretty "$dest") exists and differs from the harness"
     while true; do
@@ -115,22 +116,19 @@ resolve_conflict() {
 
 link_item() {
     local src="$1" dest="$2"
-    if $DRY_RUN; then
-        if has_conflict "$dest"; then dry "would back up and replace $(pretty "$dest")"
-        elif ! is_ours "$dest" || [ "$(readlink "$dest")" != "$src" ]; then dry "would link $(pretty "$dest")"
-        fi
-        return 0
-    fi
     # The path already resolves to the source through a linked parent folder. Replacing it would delete the source.
     if [ ! -L "$dest" ] && [ -e "$dest" ] && [ "$(readlink -f "$dest")" = "$(readlink -f "$src")" ]; then
         return 0
     fi
-    if has_conflict "$dest"; then
-        resolve_conflict "$src" "$dest" || return 0
-        rm -rf "$dest"
-    fi
     if is_ours "$dest" && [ "$(readlink "$dest")" = "$src" ]; then
         return 0
+    fi
+    if has_conflict "$dest"; then
+        resolve_conflict "$src" "$dest" || return 0
+        if $DRY_RUN; then dry "would back up and replace $(pretty "$dest")"; return 0; fi
+        rm -rf "$dest"
+    elif $DRY_RUN; then
+        dry "would link $(pretty "$dest")"; return 0
     fi
     mkdir -p "$(dirname "$dest")"
     ln -sfn "$src" "$dest"
@@ -204,34 +202,45 @@ stale_links() {
 merge_json() {
     local repo_file="$1" dest="$2"
     [ -f "$repo_file" ] || return 0
-    if $DRY_RUN; then dry "would merge $(basename "$repo_file") into $(pretty "$dest")"; return 0; fi
-    local current="{}"
+    local current="{}" kind
     if [ -L "$dest" ] && [ ! -e "$dest" ]; then
         warn "$(pretty "$dest") is a broken symlink; left unchanged (point it at a real file, then re-run)"
         return 0
     fi
     if [ -f "$dest" ]; then
         current=$(cat "$dest")
-        if ! jq -e . >/dev/null 2>&1 <<<"$current"; then
-            warn "$(pretty "$dest") is not valid JSON; left unchanged"
-            return 0
-        fi
+        kind=$(jq -rs 'if length == 0 then "empty" elif length == 1 and (.[0] | type) == "object" then "object" else "other" end' \
+            <<<"$current" 2>/dev/null) || kind=invalid
+        case "$kind" in
+            empty) current="{}" ;;
+            other) warn "$(pretty "$dest") is not a JSON object; left unchanged"; return 0 ;;
+            invalid) warn "$(pretty "$dest") is not valid JSON; left unchanged"; return 0 ;;
+        esac
     fi
-    local merged
+    local merged script scripts=()
+    for script in "$HARNESS_DIR"/global/hooks/*; do
+        [ -f "$script" ] && scripts+=("$(basename "$script")")
+    done
     merged=$(jq -n --argjson cur "$current" --slurpfile repo "$repo_file" '
+        def scripts: [ (. // "") | scan("[A-Za-z0-9_.-]+\\.sh\\b") ];
         $repo[0] as $r
+        | ([ ($r.hooks // {})[][] | .hooks[]?.command | scripts[] ] + $ARGS.positional | unique) as $managed
         | ($cur * ($r | del(.hooks)))
-        | ([ ($r.hooks // {})[][] | .hooks[]?.command ]) as $managed
-        | reduce (($r.hooks // {}) | keys[]) as $event (.;
+        | reduce ((($cur.hooks // {}) + ($r.hooks // {})) | keys[]) as $event (.;
             .hooks[$event] = ([ ($cur.hooks[$event] // [])[]
-                    | select([ .hooks[]?.command ] | any(. as $c | $managed | index($c)) | not) ]
-                + $r.hooks[$event]))
+                    | if (.hooks | type) == "array"
+                      then .hooks |= map(select(.command | scripts | any(.[]; . as $s | $managed | index($s)) | not))
+                      else . end
+                    | select(.hooks != []) ]
+                + ($r.hooks[$event] // [])))
+        | if (.hooks | type) == "object" then .hooks |= with_entries(select(.value != [])) else . end
         | reduce ("allow", "ask", "deny") as $k (.;
             (($cur.permissions[$k] // []) + ($r.permissions[$k] // []) | unique) as $list
-            | if ($list | length) > 0 then .permissions[$k] = $list else . end)')
+            | if ($list | length) > 0 then .permissions[$k] = $list else . end)' --args ${scripts[@]+"${scripts[@]}"})
     if [ ! -L "$dest" ] && [ -f "$dest" ] && [ "$(jq -S . <<<"$merged")" = "$(jq -S . "$dest")" ]; then
         return 0
     fi
+    if $DRY_RUN; then dry "would merge $(basename "$repo_file") into $(pretty "$dest")"; return 0; fi
     # Never write through a symlink (e.g. into a dotfiles repo): back up the link, then
     # replace it with a regular file, so `undo` brings back the link and its untouched target.
     [ -e "$dest" ] && backup_item "$dest"
@@ -255,8 +264,9 @@ pack_gaps() {
     local file="$HARNESS_DIR/global/skill-packs.txt"
     local -a words
     [ -f "$file" ] || return 0
-    while read -r -a words; do
+    while read -r -a words || [ "${#words[@]}" -gt 0 ]; do
         [ "${#words[@]}" -gt 1 ] || continue
+        case "${words[0]}" in '#'*) continue ;; esac
         printf '%s\t%s\n' "${words[0]}" "$(missing_pack_skills "${words[@]:1}" | tr '\n' ' ')"
     done < "$file"
 }
@@ -397,10 +407,10 @@ cmd_undo() {
     latest=""
     for dir in "$BACKUP_DIR" "$LEGACY_BACKUP_DIR"; do
         [ -d "$dir" ] || continue
-        latest=$(find "$dir" -mindepth 2 -maxdepth 2 -name manifest.json ! -path '*.restored/*' 2>/dev/null | sort | tail -n 1 || true)
+        latest=$(find "$dir" -mindepth 2 -maxdepth 2 -name manifest.json ! -path '*.restored/*' 2>/dev/null |
+            sed 's|/manifest\.json$||' | LC_ALL=C sort | tail -n 1 || true)
         [ -n "$latest" ] && break
     done
-    latest=${latest%/manifest.json}
     [ -n "$latest" ] || die "no backup to restore in $(pretty "$BACKUP_DIR") or $(pretty "$LEGACY_BACKUP_DIR")"
     echo "${BOLD}Restore $(basename "$latest")${RESET} ($(jq -r .operation "$latest/manifest.json"), $(jq -r .timestamp "$latest/manifest.json"))"
     local items=() item
@@ -465,11 +475,13 @@ stack_docs() {
 detect_stacks() {
     local dir="$1" found=""
     if [ -f "$dir/composer.json" ]; then
-        if jq -e '(.require // {}) | has("laravel/framework")' "$dir/composer.json" >/dev/null 2>&1; then found="laravel"; else found="php"; fi
+        if jq -e '((.require // {}) + (."require-dev" // {})) | has("laravel/framework")' "$dir/composer.json" >/dev/null 2>&1; then found="laravel"; else found="php"; fi
     fi
     if [ -f "$dir/package.json" ]; then
         if jq -e '((.dependencies // {}) + (.devDependencies // {})) | has("expo")' "$dir/package.json" >/dev/null 2>&1; then
             found="$found expo"
+        elif jq -e '((.dependencies // {}) + (.devDependencies // {})) | has("react-native")' "$dir/package.json" >/dev/null 2>&1; then
+            warn "bare React Native app (no Expo): no web 'react' stack picked; follow the android and ios kitchens and the expo rules that apply, or pass --stack" >&2
         elif jq -e '((.dependencies // {}) + (.devDependencies // {})) | has("react")' "$dir/package.json" >/dev/null 2>&1; then
             found="$found react"
         fi
@@ -477,7 +489,7 @@ detect_stacks() {
     [ -f "$dir/go.mod" ] && found="$found go"
     [ -f "$dir/Cargo.toml" ] && found="$found rust"
     grep -Eqs "com\.android|android\.application|android\.library" "$dir"/build.gradle* "$dir"/app/build.gradle* "$dir"/gradle/libs.versions.toml && found="$found android"
-    { [ -f "$dir/Package.swift" ] || ls -d "$dir"/*.xcodeproj >/dev/null 2>&1; } && found="$found ios"
+    { ls -d "$dir"/*.xcodeproj || ls -d "$dir"/*.xcworkspace || grep -qs '\.iOS(' "$dir/Package.swift"; } >/dev/null 2>&1 && found="$found ios"
     echo "${found# }"
 }
 
@@ -485,7 +497,7 @@ docs_map() {
     local dir="$1" file title
     (cd "$dir" && { find docs -name '*.md' 2>/dev/null || true; } | sort) | while read -r file; do
         title=$({ grep -m1 '^# ' "$dir/$file" || true; } | sed -e 's/^# //' -e 's/^[^A-Za-z]* //')
-        echo "- [${title:-$(basename "$file" .md)}]($file)"
+        echo "- [${title:-$(basename "$file" .md)}](${file// /%20})"
     done
 }
 
@@ -684,6 +696,8 @@ cmd_init() {
     fi
     if [ -L "$dir/CLAUDE.md" ] && [ "$(readlink "$dir/CLAUDE.md")" = "AGENTS.md" ]; then
         :
+    elif [ -L "$dir/CLAUDE.md" ]; then
+        warn "CLAUDE.md links to $(readlink "$dir/CLAUDE.md"), not AGENTS.md (kept). Merge what it holds into AGENTS.md, then run: ln -sfn AGENTS.md CLAUDE.md"
     elif [ -e "$dir/CLAUDE.md" ]; then
         warn "CLAUDE.md exists as its own file. Merge it into AGENTS.md, then replace it with: ln -s AGENTS.md CLAUDE.md"
     elif $DRY_RUN; then
@@ -800,6 +814,12 @@ cmd_codex_agents() {
         codex_agent "$file" > "$out"
         ok "${out#"$HARNESS_DIR"/}"
     done
+    for out in "$HARNESS_DIR"/global/codex/agents/*.toml; do
+        [ -f "$out" ] && [ ! -f "$HARNESS_DIR/global/claude/agents/$(basename "$out" .toml).md" ] || continue
+        head -n 1 "$out" | grep -q "^# Generated from global/claude/agents/" || continue
+        rm "$out"
+        ok "removed ${out#"$HARNESS_DIR"/} (its Claude agent is gone)"
+    done
 }
 
 # The bats suites that cover each changed path, for `harness check --fast`. Docs-only changes need
@@ -810,16 +830,19 @@ check_suites() {
         case "$path" in
             tests/*.bats) echo "$path" ;;
             tests/evals/*) echo tests/evals.bats ;;
-            global/hooks/comment-scan.sh) printf '%s\n' tests/hooks.bats tests/gate.bats tests/evals.bats ;;
+            global/hooks/comment-scan.sh|global/hooks/paths.sh) printf '%s\n' tests/hooks.bats tests/gate.bats tests/evals.bats ;;
             global/hooks/guard-bash.sh|global/hooks/comment-guard.sh|global/claude/*) echo tests/hooks.bats ;;
             global/hooks/quality-gate.sh|global/hooks/format-on-edit.sh) echo tests/gate.bats ;;
             global/hooks/loop-stop.sh) printf '%s\n' tests/loop.bats tests/gate.bats ;;
             global/hooks/stall-watch.sh) echo tests/stall-watch.bats ;;
             global/codex/*) printf '%s\n' tests/codex.bats tests/hooks.bats ;;
-            bin/harness|global/skill-packs.txt) printf '%s\n' tests/harness.bats tests/init.bats tests/loop.bats ;;
+            bin/harness) printf '%s\n' tests/harness.bats tests/init.bats tests/loop.bats tests/gate.bats ;;
+            global/skill-packs.txt) printf '%s\n' tests/harness.bats tests/init.bats tests/loop.bats ;;
             project/*) echo tests/init.bats ;;
         esac
-    done | sort -u
+    done | sort -u | while IFS= read -r path; do
+        [ ! -f "$path" ] || echo "$path"
+    done
 }
 
 cmd_check() {
@@ -828,6 +851,7 @@ cmd_check() {
         case "$1" in
             --fast) fast=true ;;
             --list) list=true ;;
+            -h|--help) cmd_help; return 0 ;;
             *) die "unexpected argument: $1 (usage: harness check [--fast] [--list])" ;;
         esac
         shift
@@ -974,6 +998,7 @@ Project layer (a product repository):
   harness loop start --max N --done "<command>" "<goal>"
                                           Keep the agent working until <command> passes or N rounds
   harness loop status | stop              Show or end the loop of the current repository
+                                          (a loop with no round in 12 hours is stale and ignored)
 
 Maintenance:
   harness check [--fast] [--list]         ShellCheck, validate, and the Bats suites (--fast: only the
@@ -995,8 +1020,10 @@ LOOP_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/momotombo-harness/loops"
 loop_file() {
     local root
     root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
-    echo "$LOOP_DIR/$(tr -c 'A-Za-z0-9._\n' '-' <<<"$root").json"
+    echo "$LOOP_DIR/$(tr -c 'A-Za-z0-9._\n' '-' <<<"$root")-$(printf '%s' "$root" | cksum | cut -d' ' -f1).json"
 }
+
+loop_stale() { [ -n "$(find "$1" -mmin +720 2>/dev/null)" ]; }
 
 cmd_loop() {
     local action="${1:-status}" file max="" done_command="" goal=""
@@ -1008,15 +1035,17 @@ cmd_loop() {
                 case "$1" in
                     --max) [ $# -ge 2 ] || die "--max needs a number"; max="$2"; shift ;;
                     --done) [ $# -ge 2 ] || die "--done needs a command"; done_command="$2"; shift ;;
+                    -h|--help) cmd_help; return 0 ;;
                     -*) die "unknown option: $1 (see: harness help)" ;;
-                    *) goal="$1" ;;
+                    *) [ -z "$goal" ] || die "the goal must be one argument; quote the goal: harness loop start --max N --done \"<command>\" \"<goal>\""
+                       goal="$1" ;;
                 esac
                 shift
             done
             [[ "$max" =~ ^[0-9]+$ ]] && [ "$max" -ge 1 ] && [ "$max" -le 50 ] || die "--max must be a number from 1 to 50"
             [ -n "$done_command" ] || die "--done needs the command that proves the goal is met (it must exit 0 only then)"
             [ -n "$goal" ] || die "give the goal: harness loop start --max N --done \"<command>\" \"<goal>\""
-            [ ! -f "$file" ] || die "a loop is already running here (harness loop stop to end it)"
+            [ ! -f "$file" ] || loop_stale "$file" || die "a loop is already running here (harness loop stop to end it)"
             mkdir -p "$LOOP_DIR"
             jq -n --arg goal "$goal" --arg check "$done_command" --argjson max "$max" \
                 '{goal: $goal, done: $check, max: $max, iteration: 0}' > "$file"
@@ -1024,7 +1053,11 @@ cmd_loop() {
         stop)
             if [ -f "$file" ]; then rm "$file"; ok "loop stopped"; else skip "no loop running here"; fi ;;
         status)
-            if [ -f "$file" ]; then jq -r '"round \(.iteration) of \(.max), until `\(.done)` passes\ngoal: \(.goal)"' "$file"; else echo "no loop running here"; fi ;;
+            if [ ! -f "$file" ]; then echo "no loop running here"
+            elif loop_stale "$file"; then echo "stale loop: no round in 12 hours, so the Stop hook ignores it (harness loop stop to clear it)"
+            else jq -r '"round \(.iteration) of \(.max), until `\(.done)` passes\ngoal: \(.goal)"' "$file"
+            fi ;;
+        -h|--help|help) cmd_help ;;
         *) die "unknown loop action: $action (use start, stop, or status)" ;;
     esac
 }

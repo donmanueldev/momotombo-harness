@@ -6,10 +6,10 @@
 2. Name the data shape first: the types, models, or state the feature needs (`principles/model-the-domain.md`, `principles/derive-dont-sync.md`). Decide where the module's interface sits (`principles/deep-modules.md`).
 3. Check what already solves it: the framework, installed packages, then `catalog.md` (`principles/use-the-ecosystem.md`). Generate scaffolding with the framework's generators.
 4. Subtract first: delete what the feature makes dead or duplicate (`principles/subtract-before-add.md`).
-5. Pick the seams to test: the public interfaces where behavior is observable (an HTTP endpoint, an Action, a screen). Write them in your todo list; don't stop to confirm them. This overrides the `tdd` skill's rule to confirm seams with the user: in `big-feature` they are confirmed once in the plan, here you choose them.
+5. Pick the seams to test: the public interfaces where behavior is observable (an HTTP endpoint, an Action, a screen). Write them in your todo list; don't stop to confirm them. This overrides the `tdd` skill's rule to confirm seams with the user: you choose them (in `big-feature` they go in the posted plan).
 6. Build in red → green vertical slices, using the `tdd` skill's rules: one failing test at a seam, run it and see it fail for the right reason, write only enough code to pass, run it green, next slice. Each slice crosses every layer it needs: validation and authorization at the boundary (`principles/authorize-at-the-boundary.md`), logic, persistence, and the screen.
 7. Screens: follow `playbooks/ui.md` for the screen's states, design-system components, and the look-and-fix loop.
-8. Refactor once, with every test green: remove duplication, dead code, and needless layers in what you wrote (in Claude Code, the `simplify` skill does this pass). Tests must pass unchanged.
+8. Refactor once, with every test green: remove duplication, dead code, and needless layers in what you wrote yourself, in this session. Tests must pass unchanged.
 9. Verify on the surface: run the fast check, then exercise the feature (request, command, or screen).
 10. Run `playbooks/production-ready.md` for the layers you touched.
 

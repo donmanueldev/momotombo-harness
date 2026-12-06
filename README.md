@@ -15,7 +15,7 @@ Most AI slop has five causes. The harness answers each one:
 | Cause | Answer |
 |-------|--------|
 | The agent guesses your conventions | `docs/` per project with good and bad examples. `AGENTS.md` maps them so agents read only what the task needs |
-| Big changes nobody can review | For a large feature, the data shape, contracts, and phases **you approve once** before it is built |
+| Big changes nobody can review | For a large feature, the agent posts the data shape, contracts, and phases before building, and stops only for what crosses the approval boundary |
 | The same mistake comes back | A correction becomes a lint rule, test, or script; otherwise a versioned rule (Laravel Boost `record-rule`, or `codely-doc-create` outside Laravel) |
 | "Done" without proof | Agents verify what they changed and report exactly what ran |
 | Generic, unsafe code | Principles for code, tests, architecture, and security, stack conventions, and reviews when you integrate |
@@ -71,7 +71,7 @@ Talk to the agent in Spanish. It writes code and docs in English.
 Every code task runs through the `momotombo-mode` skill (`/momotombo-mode <task>` to call it explicitly). It picks a playbook (investigate, bug fix, feature, big feature, UI, production ready, refactor, perf, integrate, setup kitchen, autonomous run, parallel) and applies 27 stack-agnostic principles for code, tests, architecture, and security, from `skills/momotombo-mode/`. Features are built test-first; packages and generators come before hand-written code (`catalog.md`); the agent reads only the kitchen for the stack it touches (Laravel, PHP, React, Expo, Go, Rust, Android, iOS).
 
 - **Bugs and changes**: ask for it. The agent changes the code, runs the checks that cover it, and shows the evidence.
-- **Large features**: the agent proposes the data shape, contracts, and phases in a few lines. You approve once, and it builds every phase.
+- **Large features**: the agent posts the data shape, contracts, and phases in a few lines and builds every phase. It stops only for a migration on shared data, a dependency outside the install criteria, or anything that leaves the machine.
 - **Integrate**: `/commit` and `/open-pr` in Claude Code (ask for `git-ops` in Codex). Reviews run here: one pass, blocking findings fixed, the rest listed for you.
 - **When you correct the agent**, it tries to turn the correction into a lint rule, test, or script first, then a doc with `/codely-doc-create`.
 
@@ -118,7 +118,7 @@ harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-co
 harness check [--fast] [--list]         ShellCheck, validate, and Bats: what CI runs (--fast: suites for changed files)
 harness validate                        skills, agents, settings, and script syntax
 harness loop start --max N --done "<command>" "<goal>"   keep the agent working until the command passes
-harness loop status | stop               show or end the loop of this repository
+harness loop status | stop               show or end the loop of this repository (stale after 12 hours without a round)
 harness codex-agents                    regenerate Codex agents from the Claude ones
 ```
 

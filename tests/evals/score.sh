@@ -9,14 +9,18 @@ dir="$1" base="$2" task="${3:-}"
 hooks="$(cd "$(dirname "$0")/../../global/hooks" && pwd)"
 cd "$dir" || exit 1
 
+git_diff() {
+    git -c core.quotepath=false diff --no-ext-diff --no-color --src-prefix=a/ --dst-prefix=b/ "$@"
+}
+
 ext_re='\.(js|jsx|ts|tsx|vue|php|py)'
 source_re="$ext_re\$"
 test_re='(^|/)(tests?|__tests__|spec)/|\.(test|spec)\.[a-z]+$|Test\.php$'
-untracked=$(git ls-files --others --exclude-standard | grep -Ev '(^|/)(node_modules|vendor)/' || true)
-changed=$( { git diff --name-only "$base"; printf '%s\n' "$untracked"; } | grep -E "$source_re" | sort -u || true)
+untracked=$(git -c core.quotepath=false ls-files --others --exclude-standard | grep -Ev '(^|/)(node_modules|vendor)/' || true)
+changed=$( { git_diff --name-only "$base"; printf '%s\n' "$untracked"; } | grep -E "$source_re" | sort -u || true)
 
 added_lines() {
-    git diff -U0 --no-color "$base" | awk '/^\+\+\+ b\// { f = substr($0, 7); next } /^\+\+\+ / { f = ""; next } f != "" && /^[+-]/ && !/^(\+\+\+|---)/ { print f "\t" $0 }'
+    git_diff -U0 "$base" | awk '/^\+\+\+ b\// { f = substr($0, 7); next } /^\+\+\+ / { f = ""; next } f != "" && /^[+-]/ && !/^(\+\+\+|---)/ { print f "\t" $0 }'
     printf '%s\n' "$untracked" | grep -E "$source_re" | while IFS= read -r p; do [ -f "$p" ] && awk -v f="$p" '{ print f "\t+" $0 }' "$p"; done
 }
 
