@@ -6,11 +6,16 @@
 # changed alongside the code, and the project's fast check passing. A failure sends the agent back
 # with the findings, at most MAX_ROUNDS blocked stops in a row; then the diff is let through and
 # the user is told. A diff with no source files, a diff already judged, a running `harness loop`,
-# or MOMOTOMBO_GATE=off exits at once without output.
+# or MOMOTOMBO_GATE=off exits at once without output. The fast check comes only from the committed
+# AGENTS.md, CLAUDE.md, or package.json/composer.json scripts, never from a version this session
+# edited; it passes the Bash guard first and is killed after MOMOTOMBO_FAST_TIMEOUT seconds (600).
+# Residual risk: a repository whose committed check is malicious still runs it, as `npm test` would.
 # shellcheck disable=SC2016 # jq filters name jq variables ($base, $c) inside single quotes
 set -euo pipefail
 
 MAX_ROUNDS=5
+FAST_TIMEOUT=${MOMOTOMBO_FAST_TIMEOUT:-600}
+hooks_dir=$(cd "$(dirname "$(readlink "$0" || echo "$0")")" && pwd)
 [ "${MOMOTOMBO_GATE:-on}" != off ] || exit 0
 
 input=$(cat)
@@ -29,7 +34,8 @@ mkdir -p "$state_dir/gate"
 find "$state_dir/gate" -type f -mtime +7 -delete 2>/dev/null || true
 
 index=$(mktemp "${TMPDIR:-/tmp}/momotombo-gate.XXXXXX")
-trap 'rm -f "$index" "$index.lock"' EXIT
+check_pid=""
+trap 'rm -f "$index" "$index.lock" "$index.out" "$index.timeout"; [ -z "$check_pid" ] || kill -TERM -- "-$check_pid" 2>/dev/null; true' EXIT
 trap 'exit 143' TERM INT HUP
 
 snapshot() {
@@ -70,7 +76,7 @@ current=$(snapshot) || exit 0
 [ "$(jq -r .judged "$file")" != "$current" ] || exit 0
 
 # shellcheck source=global/hooks/paths.sh
-. "$(dirname "$(readlink "$0" || echo "$0")")/paths.sh"
+. "$hooks_dir/paths.sh"
 source_re='\.(js|jsx|ts|tsx|mjs|cjs|vue|svelte|php|go|rs|swift|kt|kts|java|m|mm|dart|cs|css|scss|sh|bash|bats)$|(^|/)bin/[^/.]+$'
 test_re='(^|/)(tests?|__tests__|spec|e2e|androidTest|[A-Za-z]+Tests)/|\.(test|spec)\.[a-z]+$|_test\.(go|rs)$|Tests?\.(php|kt|java|swift)$'
 logic_re='\.(js|jsx|ts|tsx|mjs|cjs|vue|svelte|php|go|rs|swift|kt|kts|java|m|mm|dart|cs|sh|bash)$|(^|/)bin/[^/.]+$'
@@ -85,7 +91,7 @@ comments=$(git_diff -U0 "$base" "$current" | CHANGED="$changed" awk '
     /^\+\+\+ b\// { file = substr($0, 7); if (!(file in judged)) file = ""; next }
     /^\+\+\+ / { file = ""; next }
     /^(\+\+\+|---) / { next }
-    file != "" && /^[+-]/ { print file "\t" $0 }' | "$(dirname "$0")/comment-scan.sh")
+    file != "" && /^[+-]/ { print file "\t" $0 }' | "$hooks_dir/comment-scan.sh")
 [ -z "$comments" ] || findings+="Comments added in this diff (momotombo-mode, principles/code-says-what.md). Remove them, including the ones a generator wrote, or rename, extract, or type the code so they aren't needed:
 $comments
 
@@ -100,21 +106,66 @@ if [ "$(jq -r .tests_warned "$file")" = false ] && [ -n "$logic_changed" ] && [ 
     save '.tests_warned = true'
 fi
 
-fast=""
-for doc in AGENTS.md CLAUDE.md; do
-    [ -f "$doc" ] || continue
-    fast=$(sed -n 's/^\*\*Fast check:\*\* `\([^`]*\)`.*/\1/p' "$doc" | head -n 1)
-    [ -z "$fast" ] || break
-done
-if [ -z "$fast" ]; then
-    parts=()
-    if [ -f composer.json ] && jq -e '.scripts["check:fast"]' composer.json >/dev/null 2>&1; then parts+=("composer check:fast"); fi
-    if [ -f package.json ] && jq -e '.scripts["check:fast"]' package.json >/dev/null 2>&1; then parts+=("npm run check:fast --silent"); fi
-    if [ "${#parts[@]}" -gt 0 ]; then fast=$(printf '%s && ' "${parts[@]}"); fast=${fast% && }; fi
+read_at() {
+    if [ "$1" = HEAD ]; then git show "HEAD:$2" 2>/dev/null || true; else cat "$2" 2>/dev/null || true; fi
+}
+
+fast_spec() {
+    local doc line
+    for doc in AGENTS.md CLAUDE.md; do
+        line=$(read_at "$1" "$doc" | sed -n 's/^\*\*Fast check:\*\* `\([^`]*\)`.*/\1/p' | head -n 1)
+        if [ -n "$line" ]; then jq -nc --arg c "$line" '{run: $c, guard: [$c]}'; return 0; fi
+    done
+    { read_at "$1" composer.json | jq -c '{tool: "composer check:fast", scripts}' 2>/dev/null || true
+      read_at "$1" package.json | jq -c '{tool: "npm run check:fast --silent", scripts}' 2>/dev/null || true; } |
+        jq -sc 'map(select(.scripts["check:fast"]?)) | {
+            run: (map(.tool) | join(" && ")),
+            guard: (map(.tool) + [.[].scripts | to_entries[] | select(.key | test("^(pre|post)?check:fast$"))
+                | .value | if type == "array" then .[] else . end | tostring]),
+            scripts: map(.scripts)}'
+}
+
+run_fast() {
+    local status timer
+    set -m
+    bash -c "$1" > "$index.out" 2>&1 </dev/null &
+    check_pid=$!
+    (sleep "$FAST_TIMEOUT"; touch "$index.timeout"; kill -TERM -- "-$check_pid") >/dev/null 2>&1 &
+    timer=$!
+    set +m
+    wait "$check_pid" && status=0 || status=$?
+    kill -TERM -- "-$timer" 2>/dev/null || true
+    check_pid=""
+    return "$status"
+}
+
+head_spec=$(fast_spec HEAD)
+fast=$(jq -r .run <<<"$head_spec")
+fast_warned=$(jq -r '.fast_warned // false' "$file")
+not_run=""
+if [ "$head_spec" != "$(fast_spec work)" ]; then
+    not_run="The fast check in the working tree (AGENTS.md, CLAUDE.md, or the package.json or composer.json scripts) differs from the committed one, so the gate didn't run either: a check written in this session runs once the user commits it."
+elif [ -n "$fast" ]; then
+    while IFS= read -r command; do
+        why=$(jq -n --argjson c "$command" --arg d "$root" '{tool_input: {command: $c}, cwd: $d}' |
+            "$hooks_dir/guard-bash.sh" 2>&1 >/dev/null) && continue
+        not_run="The fast check \`$fast\` wasn't run: $why"
+        break
+    done < <(jq -c '.guard[]' <<<"$head_spec")
 fi
-if [ -n "$fast" ] && ! output=$(bash -c "$fast" 2>&1 </dev/null); then
+if [ -n "$not_run" ]; then
+    if [ "$fast_warned" = false ]; then
+        findings+="$not_run Tell the user in your reply; this reminder won't repeat.
+
+"
+        save '.fast_warned = true'
+    fi
+elif [ -n "$fast" ] && ! run_fast "$fast"; then
+    output=$(tail -n 40 "$index.out")
+    [ ! -f "$index.timeout" ] || output="Stopped: it timed out after ${FAST_TIMEOUT}s.
+$output"
     findings+="The fast check fails: \`$fast\`. Fix the code, not the check (principles/never-lower-the-bar.md). Last output:
-$(tail -n 40 <<<"$output")
+$output
 "
 fi
 

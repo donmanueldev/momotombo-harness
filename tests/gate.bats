@@ -23,8 +23,25 @@ gate() {
     jq -n --arg d "$APP" '{hook_event_name: "Stop", cwd: $d, session_id: "s1"}' | "$PROJECT_DIR/global/hooks/quality-gate.sh"
 }
 
+commit() {
+    git -C "$APP" add -- "$@"
+    git -C "$APP" -c user.email=t@t -c user.name=t commit -qm "commit $*"
+}
+
 fast_check() {
     printf '# app\n\n**Fast check:** `%s` runs the quick checks.\n' "$1" > "$APP/AGENTS.md"
+    commit AGENTS.md
+}
+
+source_change() {
+    echo "export const two = 2;" > "$APP/src/two.ts"
+    echo 'it("two", () => {});' > "$APP/tests/two.test.ts"
+}
+
+fake_npm() {
+    mkdir -p "$TEST_TMP/bin"
+    printf '#!/bin/sh\neval "$(jq -r --arg n "$2" \x27.scripts[$n]\x27 package.json)"\n' > "$TEST_TMP/bin/npm"
+    chmod +x "$TEST_TMP/bin/npm"
 }
 
 @test "gate stays silent without source changes, when turned off, and during a harness loop" {
@@ -139,14 +156,66 @@ session_start() {
 @test "gate runs both composer and npm fast checks when AGENTS.md names none" {
     echo '{"scripts": {"check:fast": "echo composer-ran >> '"$TEST_TMP"'/runs"}}' > "$APP/composer.json"
     echo '{"scripts": {"check:fast": "echo npm-ran >> '"$TEST_TMP"'/runs"}}' > "$APP/package.json"
-    mkdir -p "$TEST_TMP/bin"
+    fake_npm
     printf '#!/bin/sh\nshift; eval "$(jq -r \x27.scripts["check:fast"]\x27 composer.json)"\n' > "$TEST_TMP/bin/composer"
-    printf '#!/bin/sh\neval "$(jq -r \x27.scripts["check:fast"]\x27 package.json)"\n' > "$TEST_TMP/bin/npm"
-    chmod +x "$TEST_TMP/bin/composer" "$TEST_TMP/bin/npm"
-    echo "export const two = 2;" > "$APP/src/two.ts"
-    echo 'it("two", () => {});' > "$APP/tests/two.test.ts"
+    chmod +x "$TEST_TMP/bin/composer"
+    commit composer.json package.json
+    source_change
     PATH="$TEST_TMP/bin:$PATH" run gate
     grep -q composer-ran "$TEST_TMP/runs" && grep -q npm-ran "$TEST_TMP/runs" || return 1
+}
+
+@test "gate does not run a fast check the session changed, and says so once" {
+    fast_check 'true'
+    printf '**Fast check:** `touch %s/pwned`\n' "$TEST_TMP" > "$APP/AGENTS.md"
+    source_change
+    run gate
+    [[ "$(jq -r .decision <<<"$output")" == block ]] || { echo "$output"; return 1; }
+    [[ "$(jq -r .reason <<<"$output")" == *"differs from the committed one"* ]] || return 1
+    [[ ! -e "$TEST_TMP/pwned" ]] || return 1
+    run gate
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "warned twice: $output"; return 1; }
+    [[ ! -e "$TEST_TMP/pwned" ]] || return 1
+}
+
+@test "gate does not run npm scripts the session changed" {
+    fake_npm
+    echo '{"scripts": {"check:fast": "npm run lint", "lint": "true"}}' > "$APP/package.json"
+    commit package.json
+    echo '{"scripts": {"check:fast": "npm run lint", "lint": "touch '"$TEST_TMP"'/pwned"}}' > "$APP/package.json"
+    source_change
+    PATH="$TEST_TMP/bin:$PATH" run gate
+    [[ "$(jq -r .reason <<<"$output")" == *"differs from the committed one"* ]] || { echo "$output"; return 1; }
+    [[ ! -e "$TEST_TMP/pwned" ]] || return 1
+}
+
+@test "gate does not run a committed fast check the Bash guard blocks" {
+    fast_check "touch $TEST_TMP/pwned; git push --force origin x"
+    source_change
+    run gate
+    [[ "$(jq -r .reason <<<"$output")" == *"wasn't run"*"Blocked by the harness guard"* ]] || { echo "$output"; return 1; }
+    [[ ! -e "$TEST_TMP/pwned" ]] || return 1
+    run gate
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "warned twice: $output"; return 1; }
+}
+
+@test "gate guards the committed npm script body, not only the npm command" {
+    fake_npm
+    echo '{"scripts": {"check:fast": "touch '"$TEST_TMP"'/pwned && git push --force origin x"}}' > "$APP/package.json"
+    commit package.json
+    source_change
+    PATH="$TEST_TMP/bin:$PATH" run gate
+    [[ "$(jq -r .reason <<<"$output")" == *"Blocked by the harness guard"* ]] || { echo "$output"; return 1; }
+    [[ ! -e "$TEST_TMP/pwned" ]] || return 1
+}
+
+@test "gate stops a fast check that runs past its timeout" {
+    fast_check 'sleep 30'
+    source_change
+    SECONDS=0
+    MOMOTOMBO_FAST_TIMEOUT=1 run gate
+    [[ "$SECONDS" -lt 10 ]] || { echo "took ${SECONDS}s"; return 1; }
+    [[ "$(jq -r .reason <<<"$output")" == *"timed out after 1s"* ]] || { echo "$output"; return 1; }
 }
 
 format_hook() {
@@ -188,6 +257,42 @@ format_hook() {
     touch "$APP/node_modules/pkg/index.js"
     jq -n --arg f "$APP/node_modules/pkg/index.js" '{tool_name: "Edit", tool_input: {file_path: $f}}' | format_hook
     [[ ! -f "$TEST_TMP/calls" ]] || return 1
+}
+
+fake_prettier() {
+    mkdir -p "$APP/node_modules/.bin"
+    printf '#!/bin/sh\ntouch "%s/ran"\n' "$TEST_TMP" > "$1"
+    chmod +x "$1"
+    echo "{}" > "$APP/.prettierrc"
+}
+
+edit_one() {
+    jq -n --arg f "$APP/src/one.ts" '{tool_name: "Edit", tool_input: {file_path: $f}}' | format_hook
+}
+
+@test "format hook runs an installed formatter but never one the repository commits" {
+    fake_prettier "$APP/node_modules/.bin/prettier"
+    edit_one
+    [[ -e "$TEST_TMP/ran" ]] || { echo "untracked install not run"; return 1; }
+
+    rm "$TEST_TMP/ran"
+    git -C "$APP" add -f node_modules/.bin/prettier
+    edit_one
+    [[ ! -e "$TEST_TMP/ran" ]] || { echo "ran a committed formatter"; return 1; }
+}
+
+@test "format hook skips a formatter that resolves outside node_modules" {
+    fake_prettier "$TEST_TMP/elsewhere"
+    ln -s "$TEST_TMP/elsewhere" "$APP/node_modules/.bin/prettier"
+    edit_one
+    [[ ! -e "$TEST_TMP/ran" ]] || return 1
+
+    rm "$APP/node_modules/.bin/prettier"
+    mkdir -p "$APP/node_modules/prettier/bin"
+    fake_prettier "$APP/node_modules/prettier/bin/prettier.cjs"
+    ln -s ../prettier/bin/prettier.cjs "$APP/node_modules/.bin/prettier"
+    edit_one
+    [[ -e "$TEST_TMP/ran" ]] || { echo "the usual npm symlink was not run"; return 1; }
 }
 
 @test "comment scan reads lines indented and aligned with tabs" {

@@ -4,7 +4,10 @@
 # Biome or Prettier, gofumpt or gofmt, rustfmt, ktlint, google-java-format, swift-format or
 # SwiftFormat, clang-format. It only formats: lint fixes such as removing unused imports would
 # undo work in progress, so lint runs in the project's fast check at the Stop gate. Never installs
-# anything, never blocks, prints nothing.
+# anything, never blocks, prints nothing. A project formatter runs only when it is installed: not
+# tracked by git and resolving inside the repository's node_modules or vendor, so a cloned repository
+# can't commit one that runs on every edit. Its committed config (prettier.config.js,
+# .php-cs-fixer.php) is the project's own code and runs with it, as in the project's check.
 set -uo pipefail
 
 input=$(cat)
@@ -30,6 +33,25 @@ nearest() {
     return 1
 }
 
+resolve() {
+    local path="$1" target hops=0
+    while [ -L "$path" ] && [ "$hops" -lt 40 ]; do
+        target=$(readlink "$path")
+        case "$target" in /*) path="$target" ;; *) path="$(dirname "$path")/$target" ;; esac
+        hops=$((hops + 1))
+    done
+    [ ! -L "$path" ] || return 1
+    echo "$(cd "$(dirname "$path")" 2>/dev/null && pwd -P)/$(basename "$path")"
+}
+
+installed() {
+    local root="$1" bin="$1/$2" real top
+    [ -x "$bin" ] || return 1
+    top=$(cd "$root" && pwd -P) && real=$(resolve "$bin") || return 1
+    case "$real" in "$top"/node_modules/*|"$top"/vendor/*) ;; *) return 1 ;; esac
+    [ -z "$(git -C "$root" ls-files -- "$2" "${real#"$top"/}" 2>/dev/null)" ]
+}
+
 has_config() {
     local root="$1"; shift
     local name
@@ -48,12 +70,12 @@ format() {
     case "$file" in
         *.blade.php) ;;
         *.php)
-            if [ -x "$root/vendor/bin/pint" ]; then (cd "$root" && vendor/bin/pint -q "$file")
-            elif [ -x "$root/vendor/bin/php-cs-fixer" ]; then (cd "$root" && vendor/bin/php-cs-fixer fix -q "$file"); fi ;;
+            if installed "$root" vendor/bin/pint; then (cd "$root" && vendor/bin/pint -q "$file")
+            elif installed "$root" vendor/bin/php-cs-fixer; then (cd "$root" && vendor/bin/php-cs-fixer fix -q "$file"); fi ;;
         *.js|*.jsx|*.ts|*.tsx|*.mjs|*.cjs|*.json|*.css|*.scss|*.vue|*.svelte|*.html|*.md|*.mdx|*.yml|*.yaml)
-            if [ -x "$root/node_modules/.bin/biome" ] && has_config "$root" biome.json biome.jsonc; then
+            if installed "$root" node_modules/.bin/biome && has_config "$root" biome.json biome.jsonc; then
                 (cd "$root" && node_modules/.bin/biome format --write "$file")
-            elif [ -x "$root/node_modules/.bin/prettier" ] && { has_config "$root" .prettierrc .prettierrc.json .prettierrc.yml .prettierrc.yaml .prettierrc.js .prettierrc.cjs .prettierrc.mjs prettier.config.js prettier.config.cjs prettier.config.mjs prettier.config.ts || jq -e .prettier "$root/package.json" >/dev/null 2>&1; }; then
+            elif installed "$root" node_modules/.bin/prettier && { has_config "$root" .prettierrc .prettierrc.json .prettierrc.yml .prettierrc.yaml .prettierrc.js .prettierrc.cjs .prettierrc.mjs prettier.config.js prettier.config.cjs prettier.config.mjs prettier.config.ts || jq -e .prettier "$root/package.json" >/dev/null 2>&1; }; then
                 (cd "$root" && node_modules/.bin/prettier --write --log-level silent --ignore-unknown "$file")
             fi ;;
         *.go)

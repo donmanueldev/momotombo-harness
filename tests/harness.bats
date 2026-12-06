@@ -582,7 +582,7 @@ snapshot() {
     echo "# change" >> "$REPO/global/hooks/guard-bash.sh"
     echo "# doc" > "$REPO/project/docs/new.md"
     run harness check --fast --list
-    [[ "$output" == $'tests/hooks.bats\ntests/init.bats' ]] || { echo "$output"; return 1; }
+    [[ "$output" == $'tests/gate.bats\ntests/hooks.bats\ntests/init.bats' ]] || { echo "$output"; return 1; }
 }
 
 @test "check --fast skips deleted suites, and a change to bin/harness runs the gate suite" {

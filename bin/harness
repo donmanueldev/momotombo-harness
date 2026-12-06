@@ -831,7 +831,8 @@ check_suites() {
             tests/*.bats) echo "$path" ;;
             tests/evals/*) echo tests/evals.bats ;;
             global/hooks/comment-scan.sh|global/hooks/paths.sh) printf '%s\n' tests/hooks.bats tests/gate.bats tests/evals.bats ;;
-            global/hooks/guard-bash.sh|global/hooks/comment-guard.sh|global/claude/*) echo tests/hooks.bats ;;
+            global/hooks/guard-bash.sh|global/hooks/secret-paths.sh) printf '%s\n' tests/hooks.bats tests/gate.bats ;;
+            global/hooks/read-guard.sh|global/hooks/comment-guard.sh|global/claude/*) echo tests/hooks.bats ;;
             global/hooks/quality-gate.sh|global/hooks/format-on-edit.sh) echo tests/gate.bats ;;
             global/hooks/loop-stop.sh) printf '%s\n' tests/loop.bats tests/gate.bats ;;
             global/hooks/stall-watch.sh) echo tests/stall-watch.bats ;;

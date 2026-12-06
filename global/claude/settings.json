@@ -29,6 +29,9 @@
       "Read(**/.env.save)",
       "Read(**/.env.*.bak)",
       "Read(**/.env.*.backup)",
+      "Read(**/.env.keys)",
+      "Read(**/.env.vault)",
+      "Read(**/.env.me)",
       "Read(~/.ssh/**)",
       "Read(~/.aws/credentials)",
       "Bash(git push --force *)",
@@ -44,6 +47,15 @@
           {
             "type": "command",
             "command": "\"$HOME/.claude/hooks/guard-bash.sh\""
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/read-guard.sh\""
           }
         ]
       }
