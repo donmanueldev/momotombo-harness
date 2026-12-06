@@ -289,6 +289,22 @@ laravel_app() {
     grep -qx "custom" "$APP/.ai/guidelines/docs-map.md" || return 1
 }
 
+@test "with Laravel Boost, init adds a dependencies guideline that points to the install criteria, and keeps it" {
+    laravel_app
+    run init --no-codely
+    [[ ! -e "$APP/.ai/guidelines/dependencies.md" ]] || return 1
+
+    echo '{"agents": ["claude_code"], "guidelines": true}' > "$APP/boost.json"
+    run init --no-codely
+    [[ "$status" -eq 0 ]] || return 1
+    grep -q 'use-the-ecosystem' "$APP/.ai/guidelines/dependencies.md" || return 1
+    grep -q "Do not change the application's dependencies without approval" "$APP/.ai/guidelines/dependencies.md" || return 1
+
+    echo "custom" > "$APP/.ai/guidelines/dependencies.md"
+    run init --no-codely
+    grep -qx "custom" "$APP/.ai/guidelines/dependencies.md" || return 1
+}
+
 @test "dry run finishes on a repo with AGENTS.md and no docs folder" {
     laravel_app
     echo "# mine" > "$APP/AGENTS.md"

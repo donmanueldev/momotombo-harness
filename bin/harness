@@ -683,6 +683,15 @@ cmd_init() {
             boost_docs_map "$dir" > "$guideline"
             ok ".ai/guidelines/docs-map.md (then run: php artisan boost:update --no-discover --ignore-skills)"
         fi
+        if [ -e "$dir/.ai/guidelines/dependencies.md" ]; then
+            skip ".ai/guidelines/dependencies.md exists (kept)"
+        elif $DRY_RUN; then
+            dry "would write .ai/guidelines/dependencies.md (the install criteria override Boost's dependency line)"
+        else
+            mkdir -p "$dir/.ai/guidelines"
+            cp "$HARNESS_DIR/project/boost/dependencies.md" "$dir/.ai/guidelines/dependencies.md"
+            ok ".ai/guidelines/dependencies.md (then run: php artisan boost:update --no-discover --ignore-skills)"
+        fi
     fi
 
     # AGENTS.md and CLAUDE.md

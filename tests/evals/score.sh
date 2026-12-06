@@ -37,8 +37,19 @@ now=$( { jq -r '(.require // {}) + (."require-dev" // {}) | keys[]' composer.jso
          jq -r '(.dependencies // {}) + (.devDependencies // {}) | keys[]' package.json 2>/dev/null; } | sort -u)
 packages=$(comm -13 <(deps "$base") <(printf '%s\n' "$now") | grep -v '^$' | jq -R . | jq -sc . )
 
+script_check() {
+    local name
+    for name in check test; do
+        jq -e --arg n "$name" '.scripts[$n]' composer.json >/dev/null 2>&1 && { echo "composer $name"; return; }
+        jq -e --arg n "$name" '.scripts[$n]' package.json >/dev/null 2>&1 && { echo "npm run $name --silent"; return; }
+    done
+}
+
 check=""
-[ -f AGENTS.md ] && check=$(sed -n 's/^\*\*Check:\*\* `\([^`]*\)`.*/\1/p' AGENTS.md | head -n 1)
+for doc in AGENTS.md CLAUDE.md; do
+    [ -z "$check" ] && [ -f "$doc" ] && check=$(sed -n 's/^\*\*Check:\*\* `\([^`]*\)`.*/\1/p' "$doc" | head -n 1)
+done
+[ -n "$check" ] || check=$(script_check)
 if [ -z "$check" ]; then check_result="none"
 elif bash -c "$check" >/dev/null 2>&1 </dev/null; then check_result="pass"
 else check_result="fail"; fi

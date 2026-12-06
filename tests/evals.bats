@@ -34,6 +34,16 @@ teardown() {
     [[ "$(jq -c '[.comments, .regex, .source_files, .test_files, .check]' <<<"$output")" == '[0,0,1,1,"fail"]' ]] || { echo "$output"; return 1; }
 }
 
+@test "scorer falls back to the project's check script, then its test script, when AGENTS.md names no check" {
+    printf '# app\n' > "$APP/AGENTS.md"
+    echo '{"scripts": {"test": "true"}}' > "$APP/package.json"
+    run "$PROJECT_DIR/tests/evals/score.sh" "$APP" "$BASE" fallback
+    [[ "$(jq -r .check <<<"$output")" == pass ]] || { echo "$output"; return 1; }
+    echo '{"scripts": {"test": "true", "check": "exit 1"}}' > "$APP/package.json"
+    run "$PROJECT_DIR/tests/evals/score.sh" "$APP" "$BASE" fallback
+    [[ "$(jq -r .check <<<"$output")" == fail ]] || { echo "$output"; return 1; }
+}
+
 @test "scorer reads the diff the same way whatever the user's git config" {
     mkdir -p "$APP/src"
     printf 'export const one = 1;\n' > "$APP/src/one.ts"

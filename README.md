@@ -62,7 +62,7 @@ harness init                     # detects Laravel, PHP, React, Expo, Go, Rust, 
 
 Then fill in the Architecture section of `AGENTS.md`, trim the seeded `docs/`, ask the agent to set up the kitchen (lint, static analysis, and the check commands for your stack, from `skills/momotombo-mode/kitchens/`), and commit.
 
-With Laravel Boost (`boost.json`), Boost owns `AGENTS.md` and it is often gitignored. `init` then writes the docs map to `.ai/guidelines/docs-map.md`, which is versioned and which Boost adds to `AGENTS.md`. Run `php artisan boost:update` afterwards, and add new docs to that file by hand.
+With Laravel Boost (`boost.json`), Boost owns `AGENTS.md` and it is often gitignored. `init` then writes two guidelines: the docs map (`.ai/guidelines/docs-map.md`) and `.ai/guidelines/dependencies.md`, which lets agents install packages that meet the install criteria despite Boost's generic "no new dependencies without approval" line. Both are versioned, and Boost adds them to `AGENTS.md`. Run `php artisan boost:update` afterwards, and add new docs to that file by hand.
 
 ## Daily workflow
 
