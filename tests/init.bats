@@ -213,6 +213,25 @@ laravel_app() {
     [[ "$output" == *"bare React Native"* ]] || { echo "$output"; return 1; }
 }
 
+@test "a monorepo's workspace packages count: pnpm-workspace.yaml and package.json workspaces" {
+    echo '{"name": "root", "private": true}' > "$APP/package.json"
+    printf 'packages:\n  - "apps/*"\n  - packages/*\n' > "$APP/pnpm-workspace.yaml"
+    mkdir -p "$APP/apps/desktop" "$APP/packages/core"
+    echo '{"dependencies": {"react": "19.0.0"}}' > "$APP/apps/desktop/package.json"
+    echo '{"dependencies": {"zod": "4.0.0"}}' > "$APP/packages/core/package.json"
+    run init --no-codely --dry-run
+    [[ "$output" == *"stack: react"* ]] || { echo "$output"; return 1; }
+
+    rm "$APP/pnpm-workspace.yaml"
+    echo '{"name": "root", "workspaces": ["apps/*"]}' > "$APP/package.json"
+    run init --no-codely --dry-run
+    [[ "$output" == *"stack: react"* ]] || { echo "$output"; return 1; }
+
+    echo '{"name": "root"}' > "$APP/package.json"
+    run init --no-codely --dry-run
+    [[ "$output" == *"stack: none detected"* ]] || { echo "$output"; return 1; }
+}
+
 @test "Laravel in require-dev counts as Laravel" {
     echo '{"require": {"php": "^8.4"}, "require-dev": {"laravel/framework": "^12.0"}}' > "$APP/composer.json"
     run init --no-codely --dry-run

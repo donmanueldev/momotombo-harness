@@ -472,17 +472,35 @@ stack_docs() {
     esac
 }
 
+# The package.json files of a project: the root one, then every workspace package (pnpm-workspace.yaml
+# or the package.json "workspaces" field), so a monorepo's app dependencies count.
+package_jsons() {
+    local dir="$1" pattern path
+    [ -f "$dir/package.json" ] || return 0
+    echo "$dir/package.json"
+    {
+        [ ! -f "$dir/pnpm-workspace.yaml" ] || sed -n 's/^[[:space:]]*-[[:space:]]*["'"'"']\{0,1\}\([^"'"'"'!#]*\)["'"'"']\{0,1\}[[:space:]]*$/\1/p' "$dir/pnpm-workspace.yaml"
+        jq -r '(.workspaces // []) | if type == "object" then .packages // [] else . end | .[]' "$dir/package.json" 2>/dev/null || true
+    } | while IFS= read -r pattern; do
+        for path in "$dir"/$pattern/package.json; do
+            [ -f "$path" ] && echo "$path"
+        done
+    done | sort -u
+}
+
 detect_stacks() {
     local dir="$1" found=""
     if [ -f "$dir/composer.json" ]; then
         if jq -e '((.require // {}) + (."require-dev" // {})) | has("laravel/framework")' "$dir/composer.json" >/dev/null 2>&1; then found="laravel"; else found="php"; fi
     fi
+    local deps path
+    deps=$(package_jsons "$dir" | while IFS= read -r path; do jq -c '(.dependencies // {}) + (.devDependencies // {})' "$path" 2>/dev/null || true; done | jq -sc 'add // {}')
     if [ -f "$dir/package.json" ]; then
-        if jq -e '((.dependencies // {}) + (.devDependencies // {})) | has("expo")' "$dir/package.json" >/dev/null 2>&1; then
+        if jq -e 'has("expo")' <<<"$deps" >/dev/null 2>&1; then
             found="$found expo"
-        elif jq -e '((.dependencies // {}) + (.devDependencies // {})) | has("react-native")' "$dir/package.json" >/dev/null 2>&1; then
+        elif jq -e 'has("react-native")' <<<"$deps" >/dev/null 2>&1; then
             warn "bare React Native app (no Expo): no web 'react' stack picked; follow the android and ios kitchens and the expo rules that apply, or pass --stack" >&2
-        elif jq -e '((.dependencies // {}) + (.devDependencies // {})) | has("react")' "$dir/package.json" >/dev/null 2>&1; then
+        elif jq -e 'has("react")' <<<"$deps" >/dev/null 2>&1; then
             found="$found react"
         fi
     fi
@@ -594,7 +612,7 @@ EOF
         echo "- When you are corrected on a convention, run \`codely-doc-create\` so it becomes a doc in \`docs/\`. Leave out Codely's mascot sign-off and course links from docs and replies."
     fi
     cat <<'EOF'
-- Commits and PRs follow the global harness rules: English Conventional Commits, made by `git-ops` (`/commit`, `/open-pr` in Claude Code).
+- Commits and PRs follow the global harness rules: English Conventional Commits, made by the `git-ops` agent (spawn it by name; `/commit` and `/open-pr` are the user's shortcuts to it).
 
 ## Documentation
 
