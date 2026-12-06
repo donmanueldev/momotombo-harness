@@ -31,7 +31,7 @@ harness install                            harness init
   · momotombo-mode: playbooks + principles codely-doc-create, pinned in skills-lock.json
   · 6 subagents, routed by model
   · /commit, /open-pr, no-comments
-  · guard hook, comment guard, loop hook, stall watcher, Codex rules
+  · guard hook, comment guard, format-on-edit, quality gate, loop hook, stall watcher, Codex rules
   · status line, settings
 ```
 
@@ -57,7 +57,7 @@ In Codex, approve the guard hook once with `/hooks`.
 
 ```bash
 cd ~/momotombo/my-product
-harness init                     # detects Laravel, React, Expo, Python, or pass --stack laravel,react
+harness init                     # detects Laravel, PHP, React, Expo, Go, Rust, Android, iOS, or pass --stack laravel,react
 ```
 
 Then fill in the Architecture section of `AGENTS.md`, trim the seeded `docs/`, ask the agent to set up the kitchen (lint, static analysis, and the check commands for your stack, from `skills/momotombo-mode/kitchens/`), and commit.
@@ -68,7 +68,7 @@ With Laravel Boost (`boost.json`), Boost owns `AGENTS.md` and it is often gitign
 
 Talk to the agent in Spanish. It writes code and docs in English.
 
-Every code task runs through the `momotombo-mode` skill (`/momotombo-mode <task>` to call it explicitly). It picks a playbook (investigate, bug fix, feature, big feature, refactor, perf, integrate, setup kitchen, autonomous run, parallel) and applies 26 stack-agnostic principles for code, tests, architecture, and security, from `skills/momotombo-mode/`.
+Every code task runs through the `momotombo-mode` skill (`/momotombo-mode <task>` to call it explicitly). It picks a playbook (investigate, bug fix, feature, big feature, UI, production ready, refactor, perf, integrate, setup kitchen, autonomous run, parallel) and applies 27 stack-agnostic principles for code, tests, architecture, and security, from `skills/momotombo-mode/`. Features are built test-first; packages and generators come before hand-written code (`catalog.md`); the agent reads only the kitchen for the stack it touches (Laravel, PHP, React, Expo, Go, Rust, Android, iOS).
 
 - **Bugs and changes**: ask for it. The agent changes the code, runs the checks that cover it, and shows the evidence.
 - **Large features**: the agent proposes the data shape, contracts, and phases in a few lines. You approve once, and it builds every phase.
@@ -100,7 +100,9 @@ Claude picks agents from their descriptions. Codex spawns them when the instruct
 - **Codex `.rules`** forbid the same git operations, as a second line of defense.
 - **Claude deny rules** block the Read tool on `.env` files (`.env`, `.env.local`, `.env.production`, `.env.staging`, …), `~/.ssh`, and AWS credentials.
 - **Stall watcher** (`global/hooks/stall-watch.sh`, Claude only): a `PostToolUse` hook with `asyncRewake` that watches each command Claude runs with `run_in_background`. When the command has written no output for 10 minutes and its processes use under 5% CPU in total, it wakes Claude with a diagnosis (processes, the newest log and its last lines) and posts a macOS notification. It never stops anything. It reports once per command, and it doesn't report while the command listens on a port (a dev server). It only catches low-CPU stalls: a busy sibling process can hide a hung one. Tune it with `HARNESS_STALL_SECONDS`, `HARNESS_STALL_CPU`, and `HARNESS_STALL_POLL`. Codex has no equivalent hook, so its agents set their own check. It needs `lsof`, which macOS ships.
-- **Comment guard** (`global/hooks/comment-guard.sh`, Claude and Codex): a `PostToolUse` hook on file edits (Claude `Edit`, `MultiEdit`, `Write`; Codex `apply_patch`). It lists the comments an edit added to source code (TypeScript, JavaScript, PHP, Python, CSS, Vue, Blade, Swift, Kotlin, Go, Rust, …) and asks the agent to remove them in the same turn. It lets through license headers, PHPDoc tags, lint and type directives, links, and comments the edit only moved, and skips `vendor/`, `node_modules/`, and build output. The edit is never undone.
+- **Comment guard** (`global/hooks/comment-guard.sh`, Claude and Codex): a `PostToolUse` hook on file edits (Claude `Edit`, `MultiEdit`, `Write`; Codex `apply_patch`). It lists the comments an edit added to source code (TypeScript, JavaScript, PHP, CSS, Vue, Blade, Swift, Kotlin, Java, Go, Rust, …) and asks the agent to remove them in the same turn. It lets through license headers, PHPDoc tags, lint and type directives, links, and comments the edit only moved, and skips `vendor/`, `node_modules/`, and build output. The edit is never undone.
+- **Format on edit** (`global/hooks/format-on-edit.sh`, Claude and Codex): a `PostToolUse` hook on file edits that formats each edited file with the formatter the project or machine already has (Pint or PHP CS Fixer, Biome or Prettier, gofumpt or gofmt, rustfmt, ktlint, google-java-format, swift-format or SwiftFormat, clang-format). It never installs anything, never blocks, and prints nothing. It only formats: lint fixes like removing unused imports would undo work in progress, so lint runs in the quality gate.
+- **Quality gate** (`global/hooks/quality-gate.sh`, Claude and Codex): a `SessionStart` and `Stop` hook. At session start it records a snapshot of the working tree (a git tree object written through a temporary index; the real index is never touched), so it judges only what the session changed, never the user's earlier work. When the agent tries to stop with source changes since that snapshot, it checks them: no added comments (including files written through the shell, which the comment guard never sees, via the shared `comment-scan.sh`), a test file changed alongside the code (asked once per session), and the project's fast check (`**Fast check:**` in `AGENTS.md`, or a `check:fast` script) passing. On failure the agent gets the findings and keeps working, at most 5 blocked stops in a row; then the diff is let through and the user sees a message. A diff with no source files, a diff that already passed, or a running `harness loop` costs nothing: it exits without output. `MOMOTOMBO_GATE=off` turns it off.
 - **Loop hook** (`global/hooks/loop-stop.sh`, Claude and Codex): a `Stop` hook for autonomous runs. `harness loop start --max N --done "<command>" "<goal>"` records a loop for the current repository (state in `~/.local/state/momotombo-harness/loops`, outside the repo). Each time the agent tries to stop, the hook runs the done command: if it passes, or after N rounds, the loop ends; otherwise the agent gets the goal and the failing output back and keeps working. `harness loop stop` ends it early. Without a loop it does nothing.
 
 If a legitimate command is blocked, run it yourself (prefix it with `!` in Claude Code).
@@ -112,8 +114,9 @@ harness install [--dry-run] [--force]   link and merge the global layer
 harness status                          what is installed, missing, or broken
 harness doctor                          tools, links, and hooks
 harness undo [--dry-run] [--yes]        restore what the last install replaced
-harness init [dir] [--stack laravel,react,expo,python] [--no-codely] [--dry-run]
-harness validate                        what CI checks
+harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-codely] [--dry-run]
+harness check [--fast] [--list]         ShellCheck, validate, and Bats: what CI runs (--fast: suites for changed files)
+harness validate                        skills, agents, settings, and script syntax
 harness loop start --max N --done "<command>" "<goal>"   keep the agent working until the command passes
 harness loop status | stop               show or end the loop of this repository
 harness codex-agents                    regenerate Codex agents from the Claude ones
@@ -125,12 +128,26 @@ harness codex-agents                    regenerate Codex agents from the Claude 
 global/AGENTS.md         → ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
 global/claude/           Claude agents, status line, settings (merged)
 global/codex/            Codex agents (generated), .rules, hooks (merged)
-global/hooks/            guard-bash.sh, comment-guard.sh, loop-stop.sh (both tools), stall-watch.sh (Claude)
+global/hooks/            guard-bash.sh, comment-guard.sh, comment-scan.sh, format-on-edit.sh, quality-gate.sh, loop-stop.sh (both tools), stall-watch.sh (Claude)
+global/skill-packs.txt   skills from other authors (Matt Pocock, Emil Kowalski, unslop, agent-browser, Kotlin), installed by `harness install`
 skills/                  → ~/.claude/skills and ~/.agents/skills
 project/                 what `harness init` copies: docs/ seeds and stacks/ lint configs
 bin/harness              the CLI (bash + jq)
 tests/                   Bats suites; CI runs them on macOS
+tests/evals/             before/after evals of the harness on a real product repo (by hand; costs tokens)
 ```
+
+## Evals
+
+To check that a harness change makes agents better, not just different, run the same tasks on the same product commit before and after the change, and compare the scores:
+
+```bash
+tests/evals/run.sh ~/code/some-product before
+# change the harness, then harness install
+tests/evals/run.sh ~/code/some-product after
+```
+
+Each task in `tests/evals/tasks/` runs headless in its own throwaway worktree. A fresh worktree has no `vendor/`, `node_modules/`, or `.env`: set `EVAL_SETUP` to the commands that install them, or the check fails for reasons that have nothing to do with the agent. `score.sh` prints one JSON line per task: comments added, hand-written regex, packages added, source and test files changed, lines added, and whether the project's `**Check:**` passes. Results land in `tests/evals/results/` (git-ignored).
 
 ## Credits
 

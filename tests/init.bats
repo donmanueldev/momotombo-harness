@@ -103,13 +103,22 @@ laravel_app() {
     grep -q 'npx expo start' "$APP/AGENTS.md" || return 1
 }
 
-@test "init detects a React web app and a Python service" {
+@test "init detects a React web app with Go and Rust services" {
     echo '{"dependencies": {"react": "^19.0.0", "@inertiajs/react": "^2.0.0"}}' > "$APP/package.json"
-    touch "$APP/pyproject.toml"
+    echo "module example.com/app" > "$APP/go.mod"
+    touch "$APP/Cargo.toml"
     run init --no-codely
     [[ "$status" -eq 0 ]] || return 1
-    [[ "$output" == *"stack: react python"* ]] || { echo "$output"; return 1; }
-    [[ "$output" == *"set up the kitchen (momotombo-mode, setup-kitchen) for: react python"* ]] || return 1
+    [[ "$output" == *"stack: react go rust"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"set up the kitchen (momotombo-mode, setup-kitchen) for: react go rust"* ]] || return 1
+}
+
+@test "init detects plain PHP and native Android and iOS apps" {
+    echo '{"require": {"php": "^8.4"}}' > "$APP/composer.json"
+    mkdir -p "$APP/app" "$APP/App.xcodeproj"
+    echo "plugins { alias(libs.plugins.android.application) }" > "$APP/app/build.gradle.kts"
+    run init --no-codely
+    [[ "$output" == *"stack: php android ios"* ]] || { echo "$output"; return 1; }
 }
 
 @test "init adds the Laravel kitchen config and never replaces an existing one" {

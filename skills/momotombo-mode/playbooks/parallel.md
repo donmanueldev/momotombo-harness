@@ -16,6 +16,6 @@ For work that splits into independent tasks: several bugs, a feature's disjoint 
 4. Read every report. Unblock a stuck worker with a message. Send defective work back to the same worker with what's wrong; in lead mode, never fix it yourself.
 5. Don't trust reports: review every diff yourself and run the full type check, tests, and measurements (`principles/prove-it-works.md`). Mark each task accepted, returned, or rejected. Bring accepted branches into the current branch one at a time, running the fast check after each. Remove the worktrees when done.
 
-**Stop:** when every task is accepted or rejected with evidence and the checks pass. Commit, push, or add dependencies only with approval.
+**Stop:** when every task is accepted or rejected with evidence and the checks pass. Commit and push only with approval; dependencies follow `principles/use-the-ecosystem.md`.
 
 **Reply:** one line per task with its result and evidence, the conflicts you resolved, what is left, and what you recommend next.

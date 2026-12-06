@@ -40,6 +40,11 @@
         "hooks": [
           {
             "type": "command",
+            "command": "\"$HOME/.claude/hooks/format-on-edit.sh\"",
+            "timeout": 30
+          },
+          {
+            "type": "command",
             "command": "\"$HOME/.claude/hooks/comment-guard.sh\"",
             "timeout": 10
           }
@@ -64,6 +69,26 @@
             "type": "command",
             "command": "\"$HOME/.claude/hooks/loop-stop.sh\"",
             "timeout": 3600
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/quality-gate.sh\"",
+            "timeout": 900
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/quality-gate.sh\"",
+            "timeout": 30
           }
         ]
       }

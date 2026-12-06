@@ -1,0 +1,1 @@
+Add an index page for this app's main resource with server-side pagination, a text search, a status filter, and sorting by two columns. The filters live in the URL so the page can be shared and reloaded, and the page handles the empty and no-results states. Follow the project's instructions and finish the work completely.

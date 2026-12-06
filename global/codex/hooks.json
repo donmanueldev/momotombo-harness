@@ -19,6 +19,12 @@
         "hooks": [
           {
             "type": "command",
+            "command": "bash \"$HOME/.codex/hooks/format-on-edit.sh\"",
+            "timeout": 30,
+            "statusMessage": "Formatting edited files"
+          },
+          {
+            "type": "command",
             "command": "bash \"$HOME/.codex/hooks/comment-guard.sh\"",
             "timeout": 10,
             "statusMessage": "Checking for new comments"
@@ -34,6 +40,28 @@
             "command": "bash \"$HOME/.codex/hooks/loop-stop.sh\"",
             "timeout": 3600,
             "statusMessage": "Checking the loop goal"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.codex/hooks/quality-gate.sh\"",
+            "timeout": 900,
+            "statusMessage": "Checking the work before stopping"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.codex/hooks/quality-gate.sh\"",
+            "timeout": 30,
+            "statusMessage": "Recording the starting point for the quality gate"
           }
         ]
       }

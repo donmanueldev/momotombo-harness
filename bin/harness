@@ -241,6 +241,44 @@ merge_json() {
     ok "$(pretty "$dest") (merged)"
 }
 
+# Skills from other authors, installed by reference for Claude and Codex with a pinned skills CLI.
+# Each line of global/skill-packs.txt: <github repo> <skill> [<skill> ...].
+missing_pack_skills() {
+    local skill
+    for skill in "$@"; do
+        { [ -f "$AGENTS_HOME/skills/$skill/SKILL.md" ] && [ -f "$CLAUDE_HOME/skills/$skill/SKILL.md" ]; } || echo "$skill"
+    done
+}
+
+# One "repo<TAB>missing skills" line per pack in global/skill-packs.txt.
+pack_gaps() {
+    local file="$HARNESS_DIR/global/skill-packs.txt"
+    local -a words
+    [ -f "$file" ] || return 0
+    while read -r -a words; do
+        [ "${#words[@]}" -gt 1 ] || continue
+        printf '%s\t%s\n' "${words[0]}" "$(missing_pack_skills "${words[@]:1}" | tr '\n' ' ')"
+    done < "$file"
+}
+
+install_skill_packs() {
+    local repo missing args skill
+    while IFS=$'\t' read -r repo missing; do
+        [ -n "${missing// /}" ] || continue
+        if ! command -v npx >/dev/null; then
+            warn "npx not found; skipped $repo ($missing)"; continue
+        fi
+        if $DRY_RUN; then dry "would install $repo: $missing"; continue; fi
+        args=()
+        for skill in $missing; do args+=(--skill "$skill"); done
+        if npx -y skills@1.8.1 add "$repo" "${args[@]}" -g -a claude-code -a codex -y </dev/null >/dev/null 2>&1; then
+            ok "skills from $repo: $missing"
+        else
+            warn "skills from $repo failed to install (network?); re-run harness install later"
+        fi
+    done < <(pack_gaps)
+}
+
 # ----------------------------------------------------------------- commands
 
 cmd_install() {
@@ -259,6 +297,7 @@ cmd_install() {
     done < <(mappings)
 
     merge_json "$HARNESS_DIR/global/claude/settings.json" "$CLAUDE_HOME/settings.json"
+    install_skill_packs
     if codex_installed; then
         merge_json "$HARNESS_DIR/global/codex/hooks.json" "$CODEX_HOME/hooks.json"
     else
@@ -316,27 +355,31 @@ cmd_doctor() {
     cmd_status || status=1
     echo ""
     echo "${BOLD}Settings${RESET}"
-    if [ -f "$CLAUDE_HOME/settings.json" ] && jq -e '.hooks.PreToolUse[]?.hooks[]?.command | select(contains("guard-bash.sh"))' "$CLAUDE_HOME/settings.json" >/dev/null 2>&1; then
-        ok "Claude guard hook enabled"
-    else
-        fail "Claude guard hook not enabled (run: harness install)"; status=1
-    fi
     if [ -f "$CLAUDE_HOME/settings.json" ] && jq -e '.hooks.PostToolUse[]?.hooks[]? | select((.command // "" | contains("stall-watch.sh")) and .asyncRewake == true)' "$CLAUDE_HOME/settings.json" >/dev/null 2>&1; then
         ok "Claude stall watcher enabled"
     else
         fail "Claude stall watcher not enabled (run: harness install)"; status=1
     fi
     command -v lsof >/dev/null || warn "lsof missing; the stall watcher can't see background commands"
-    if [ -f "$CLAUDE_HOME/settings.json" ] && jq -e '.hooks.PostToolUse[]?.hooks[]?.command | select(contains("comment-guard.sh"))' "$CLAUDE_HOME/settings.json" >/dev/null 2>&1; then
-        ok "Claude comment guard enabled"
-    else
-        fail "Claude comment guard not enabled (run: harness install)"; status=1
-    fi
-    if [ -f "$CLAUDE_HOME/settings.json" ] && jq -e '.hooks.Stop[]?.hooks[]?.command | select(contains("loop-stop.sh"))' "$CLAUDE_HOME/settings.json" >/dev/null 2>&1; then
-        ok "Claude loop hook enabled"
-    else
-        fail "Claude loop hook not enabled (run: harness install)"; status=1
-    fi
+    local event script label
+    while IFS='|' read -r event script label; do
+        if [ -f "$CLAUDE_HOME/settings.json" ] && jq -e --arg e "$event" --arg s "$script" '.hooks[$e][]?.hooks[]?.command | select(contains($s))' "$CLAUDE_HOME/settings.json" >/dev/null 2>&1; then
+            ok "Claude $label enabled"
+        else
+            fail "Claude $label not enabled (run: harness install)"; status=1
+        fi
+    done <<'EOF'
+PreToolUse|guard-bash.sh|guard hook
+PostToolUse|comment-guard.sh|comment guard
+PostToolUse|format-on-edit.sh|format-on-edit hook
+Stop|loop-stop.sh|loop hook
+Stop|quality-gate.sh|quality gate
+SessionStart|quality-gate.sh|quality gate snapshot
+EOF
+    local repo missing
+    while IFS=$'\t' read -r repo missing; do
+        if [ -n "${missing// /}" ]; then warn "skills from $repo missing: $missing(run: harness install)"; else ok "skills from $repo"; fi
+    done < <(pack_gaps)
     if ! codex_installed; then
         skip "Codex not installed; its links and guard hook are skipped"
     elif [ -f "$HARNESS_DIR/global/codex/hooks.json" ]; then
@@ -404,8 +447,11 @@ stack_docs() {
     echo "docs/documentation.md"
     case " $1 " in *" laravel "*)
         echo "docs/backend/thin-controllers-and-actions.md"
+        echo "docs/backend/laravel-layers.md"
         echo "docs/database/postgres-migrations.md"
         echo "docs/frontend/inertia-forms-and-states.md"
+        echo "docs/frontend/react-structure.md"
+        echo "docs/frontend/tailwind-and-responsive.md"
         ;;
     esac
     case " $1 " in *" expo "*)
@@ -418,7 +464,9 @@ stack_docs() {
 
 detect_stacks() {
     local dir="$1" found=""
-    [ -f "$dir/composer.json" ] && jq -e '(.require // {}) | has("laravel/framework")' "$dir/composer.json" >/dev/null 2>&1 && found="laravel"
+    if [ -f "$dir/composer.json" ]; then
+        if jq -e '(.require // {}) | has("laravel/framework")' "$dir/composer.json" >/dev/null 2>&1; then found="laravel"; else found="php"; fi
+    fi
     if [ -f "$dir/package.json" ]; then
         if jq -e '((.dependencies // {}) + (.devDependencies // {})) | has("expo")' "$dir/package.json" >/dev/null 2>&1; then
             found="$found expo"
@@ -426,7 +474,10 @@ detect_stacks() {
             found="$found react"
         fi
     fi
-    [ -f "$dir/pyproject.toml" ] && found="$found python"
+    [ -f "$dir/go.mod" ] && found="$found go"
+    [ -f "$dir/Cargo.toml" ] && found="$found rust"
+    grep -Eqs "com\.android|android\.application|android\.library" "$dir"/build.gradle* "$dir"/app/build.gradle* "$dir"/gradle/libs.versions.toml && found="$found android"
+    { [ -f "$dir/Package.swift" ] || ls -d "$dir"/*.xcodeproj >/dev/null 2>&1; } && found="$found ios"
     echo "${found# }"
 }
 
@@ -487,6 +538,9 @@ render_agents_md() {
     if [ -n "$fast" ]; then
         echo ""
         echo "**Fast check:** \`$fast\` runs the quick checks on what changed. Run it while working."
+    else
+        echo ""
+        echo "**Fast check:** TODO: name the quick check from this stack's kitchen (momotombo-mode), written as a command in backticks. The quality gate runs it when an agent stops."
     fi
     echo ""
     echo "The individual commands. Keep them in sync with the real scripts."
@@ -507,7 +561,7 @@ render_agents_md() {
         echo "npx expo lint                     # lint"
         echo "npm test                          # unit tests (check package.json)" ;;
     esac
-    [ -z "$stacks" ] && echo "# TODO: install, run, test, lint, and format commands"
+    case " $stacks " in *" laravel "*|*" expo "*) ;; *) echo "# TODO: install, run, test, lint, and format commands (see the stack's kitchen in momotombo-mode)" ;; esac
     echo '```'
     if [ -f "$dir/package.json" ] && jq -e '(.scripts // {}) | length > 0' "$dir/package.json" >/dev/null 2>&1; then
         echo ""
@@ -554,10 +608,10 @@ cmd_init() {
     stacks="${STACKS//,/ }"
     [ -n "$stacks" ] || stacks=$(detect_stacks "$dir")
     for file in $stacks; do
-        case "$file" in laravel|react|expo|python) ;; *) die "unknown stack '$file' (use laravel, react, expo, python)" ;; esac
+        case "$file" in laravel|php|react|expo|go|rust|android|ios) ;; *) die "unknown stack '$file' (use laravel, php, react, expo, go, rust, android, ios)" ;; esac
     done
     $DRY_RUN && echo "${BOLD}Dry run: nothing will change${RESET}"
-    echo "Setting up $(pretty "$dir") (stack: ${stacks:-none detected; pass --stack laravel,react,expo,python})"
+    echo "Setting up $(pretty "$dir") (stack: ${stacks:-none detected; pass --stack laravel,php,react,expo,go,rust,android,ios})"
     echo ""
 
     # docs/: copy seeds that don't exist yet
@@ -748,6 +802,58 @@ cmd_codex_agents() {
     done
 }
 
+# The bats suites that cover each changed path, for `harness check --fast`. Docs-only changes need
+# none: `validate` already checks the skill and agent files.
+check_suites() {
+    local path
+    while IFS= read -r path; do
+        case "$path" in
+            tests/*.bats) echo "$path" ;;
+            tests/evals/*) echo tests/evals.bats ;;
+            global/hooks/comment-scan.sh) printf '%s\n' tests/hooks.bats tests/gate.bats tests/evals.bats ;;
+            global/hooks/guard-bash.sh|global/hooks/comment-guard.sh|global/claude/*) echo tests/hooks.bats ;;
+            global/hooks/quality-gate.sh|global/hooks/format-on-edit.sh) echo tests/gate.bats ;;
+            global/hooks/loop-stop.sh) printf '%s\n' tests/loop.bats tests/gate.bats ;;
+            global/hooks/stall-watch.sh) echo tests/stall-watch.bats ;;
+            global/codex/*) printf '%s\n' tests/codex.bats tests/hooks.bats ;;
+            bin/harness|global/skill-packs.txt) printf '%s\n' tests/harness.bats tests/init.bats tests/loop.bats ;;
+            project/*) echo tests/init.bats ;;
+        esac
+    done | sort -u
+}
+
+cmd_check() {
+    local fast=false list=false suites changed status=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --fast) fast=true ;;
+            --list) list=true ;;
+            *) die "unexpected argument: $1 (usage: harness check [--fast] [--list])" ;;
+        esac
+        shift
+    done
+    cd "$HARNESS_DIR"
+    if $fast; then
+        changed=$( { git diff --name-only HEAD; git ls-files --others --exclude-standard; } 2>/dev/null || true)
+        suites=$(check_suites <<<"$changed")
+    else
+        suites=$(ls tests/*.bats)
+    fi
+    if $list; then [ -z "$suites" ] || printf '%s\n' "$suites"; return 0; fi
+
+    if command -v shellcheck >/dev/null; then
+        shellcheck bin/harness global/hooks/*.sh global/claude/statusline.sh tests/evals/*.sh || status=1
+    else
+        warn "shellcheck not found; skipped (brew install shellcheck)"
+    fi
+    cmd_validate || status=1
+    if [ -n "$suites" ]; then
+        command -v bats >/dev/null || die "bats is required (brew install bats-core)"
+        printf '%s\n' "$suites" | xargs bats || status=1
+    fi
+    return $status
+}
+
 cmd_validate() {
     local errors=0 file dir name fm
     for dir in "$HARNESS_DIR"/skills/*/; do
@@ -862,7 +968,7 @@ Global layer (this machine):
   harness undo [--dry-run] [--yes]        Restore the files replaced by the last install
 
 Project layer (a product repository):
-  harness init [dir] [--stack laravel,react,expo,python] [--no-codely] [--dry-run]
+  harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-codely] [--dry-run]
                                           Add AGENTS.md, docs/ conventions, and the Codely
                                           doc skill. Never overwrites.
   harness loop start --max N --done "<command>" "<goal>"
@@ -870,6 +976,8 @@ Project layer (a product repository):
   harness loop status | stop              Show or end the loop of the current repository
 
 Maintenance:
+  harness check [--fast] [--list]         ShellCheck, validate, and the Bats suites (--fast: only the
+                                          suites that cover changed files; --list: print them)
   harness validate                        Check skills, agents, settings, and scripts (used by CI)
   harness codex-agents                    Regenerate global/codex/agents/*.toml from the Claude agents
 
@@ -925,13 +1033,14 @@ main() {
     local command="${1:-help}"
     [ $# -gt 0 ] && shift
     if [ "$command" = loop ]; then cmd_loop "$@"; return; fi
+    if [ "$command" = check ]; then cmd_check "$@"; return; fi
     while [ $# -gt 0 ]; do
         case "$1" in
             -n|--dry-run) DRY_RUN=true ;;
             -f|--force) FORCE=true ;;
             -y|--yes) ASSUME_YES=true ;;
             -h|--help) command=help ;;
-            --stack) [ $# -ge 2 ] || die "--stack needs a value (laravel, react, expo, python)"; STACKS="$2"; shift ;;
+            --stack) [ $# -ge 2 ] || die "--stack needs a value (laravel, php, react, expo, go, rust, android, ios)"; STACKS="$2"; shift ;;
             --stack=*) STACKS="${1#--stack=}" ;;
             --no-codely) NO_CODELY=true ;;
             -*) die "unknown option: $1 (see: harness help)" ;;

@@ -1,0 +1,1 @@
+Add a phone number to the user profile. The user picks the country and types the number; it is validated for that country, stored in one canonical format, and shown formatted for display on the profile page. Follow the project's instructions and finish the work completely.

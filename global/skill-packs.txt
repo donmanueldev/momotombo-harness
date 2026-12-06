@@ -1,0 +1,5 @@
+mattpocock/skills tdd codebase-design diagnosing-bugs
+emilkowalski/skills break-ui write-swift apple-design
+cursor/plugins unslop
+vercel-labs/agent-browser agent-browser
+Kotlin/kotlin-agent-skills kotlin-tooling-java-to-kotlin

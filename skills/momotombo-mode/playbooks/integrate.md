@@ -4,7 +4,7 @@ Run only when the user asks to commit, open a PR, or merge.
 
 **Outcome:** reviewed, verified work committed or proposed, with no comments or debt added.
 
-1. Run the project's full check command in the background. It must pass.
+1. Run the project's full check command in the background. It must pass. If `playbooks/production-ready.md` hasn't run on this work, run it now.
 2. Run the reviews in parallel, on the diff against the base branch:
    - `reviewer`, always.
    - `security-reviewer`, only if auth, payments, personal data, uploads, or integrations changed.

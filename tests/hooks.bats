@@ -315,7 +315,9 @@ cat .env'; do
     run jq -e '.hooks.PreToolUse[0].matcher == "Bash"
         and (.hooks.PreToolUse[0].hooks[0].command | contains(".claude/hooks/guard-bash.sh"))
         and (.hooks.PostToolUse | map(select(.matcher == "Bash"))[0].hooks[0] | (.command | contains(".claude/hooks/stall-watch.sh")) and .asyncRewake == true and .timeout >= 3600)
-        and (.hooks.PostToolUse | map(select(.matcher == "Edit|Write|MultiEdit"))[0].hooks[0].command | contains(".claude/hooks/comment-guard.sh"))
+        and (.hooks.PostToolUse | map(select(.matcher == "Edit|Write|MultiEdit"))[0].hooks | map(.command) | (any(contains(".claude/hooks/comment-guard.sh")) and any(contains(".claude/hooks/format-on-edit.sh"))))
+        and (.hooks.Stop | map(.hooks[0].command) | any(contains(".claude/hooks/quality-gate.sh")))
+        and (.hooks.SessionStart | map(.hooks[0].command) | any(contains(".claude/hooks/quality-gate.sh")))
         and (.hooks.Stop[0].hooks[0] | (.command | contains(".claude/hooks/loop-stop.sh")) and .timeout >= 3600)
         and (.statusLine.command | contains(".claude/statusline.sh"))
         and (.permissions.deny | index("Read(**/.env)"))' "$PROJECT_DIR/global/claude/settings.json"

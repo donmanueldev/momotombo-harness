@@ -22,11 +22,5 @@ jobs:
       - name: Install Bats and ShellCheck
         run: brew install bats-core shellcheck
 
-      - name: ShellCheck
-        run: shellcheck bin/harness global/hooks/*.sh global/claude/statusline.sh
-
-      - name: Validate harness
-        run: bin/harness validate
-
-      - name: Bats suite
-        run: bats tests/
+      - name: Check (ShellCheck, validate, Bats)
+        run: bin/harness check

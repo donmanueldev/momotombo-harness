@@ -4,13 +4,13 @@ description: How to do any engineering task in a Momotombo project, in any stack
 license: MIT
 metadata:
   author: momotombodevs
-  version: "1.0.0"
+  version: "2.0.0"
   adapted-from: https://github.com/cursor/plugins/tree/main/pstack (MIT), https://github.com/addyosmani/agent-skills (MIT)
 ---
 
 # Momotombo mode
 
-Ship less code of higher quality, and prove it works. The playbook, principle, and kitchen files live next to this file: `playbooks/<name>.md`, `principles/<name>.md`, and `kitchens/<stack>.md` (`kitchens/laravel.md`, `kitchens/react.md`, `kitchens/expo.md`, `kitchens/python.md`: the lint, analysis, and check setup per stack).
+Ship less code of higher quality, and prove it works. The playbook, principle, and kitchen files live next to this file: `playbooks/<name>.md`, `principles/<name>.md`, and `kitchens/<stack>.md` (`kitchens/laravel.md`, `kitchens/php.md`, `kitchens/react.md`, `kitchens/expo.md`, `kitchens/go.md`, `kitchens/rust.md`, `kitchens/android.md`, `kitchens/ios.md`: the lint, analysis, and check setup per stack). Read only the kitchen and docs for the stack of the files you touch; never load the others.
 
 ## Start
 
@@ -24,10 +24,12 @@ Ship less code of higher quality, and prove it works. The playbook, principle, a
 |---|---|
 | `playbooks/investigate.md` | A question: how does X work, why is Y like this. No edits. |
 | `playbooks/bug-fix.md` | Something is broken. |
-| `playbooks/feature.md` | New or changed behavior that fits in existing modules. |
+| `playbooks/feature.md` | New or changed behavior that fits in existing modules. Built test-first. |
+| `playbooks/ui.md` | A screen or component is created or changes. Used from `feature` and `big-feature`. |
 | `playbooks/big-feature.md` | A new data model, auth rule, or several screens. |
 | `playbooks/refactor.md` | Change structure without changing behavior. |
 | `playbooks/perf.md` | Something measured is slow. |
+| `playbooks/production-ready.md` | The team lead's pass at the end of a feature or big feature, and before integrating: users and roles, security, database, backend, frontend, devops. Only the lenses the change touched. |
 | `playbooks/integrate.md` | The user asks to commit, open a PR, or merge. |
 | `playbooks/setup-kitchen.md` | The project lacks a linter, type checker, test runner, or check command, or the user corrects the same mistake twice. |
 | `playbooks/autonomous-run.md` | "Run until done", "I'm going to bed": a long task whose goal a command can check. |
@@ -44,9 +46,11 @@ Read a principle's file in full the first time it applies in a session. In your 
 - `principles/minimize-reader-load.md`: shaping code. Fewer layers, less hidden state, one-caller wrappers inlined.
 - `principles/code-says-what.md`: writing code. Names carry the what; a comment only for a why the code can't show.
 - `principles/build-the-lever.md`: repetitive or provable work. Write the script, codemod, or check instead of hand edits.
+- `principles/use-the-ecosystem.md`: before writing a helper, validator, regex, or UI primitive, and when adding a package. Built-in, installed, or well-known package first (`catalog.md`); generators before typing; install without asking when it meets the criteria.
 - `principles/attack-the-premise.md`: two fixes on one premise failed. Test the premise before a third fix.
 
 **Architecture**
+- `principles/deep-modules.md`: where code goes and what it exposes. Small interfaces over deep behavior, dependencies pointing inward, an interface only at a real seam (external services).
 - `principles/model-the-domain.md`: stateful or branchy logic. Encode the domain in one structure, not scattered conditionals.
 - `principles/derive-dont-sync.md`: state that copies other state. Compute it; don't keep copies in sync with effects, watchers, or observers.
 - `principles/boundary-discipline.md`: validation and errors. Guard at the edges, trust types inside, keep logic pure.
@@ -66,7 +70,6 @@ Read a principle's file in full the first time it applies in a session. In your 
 - `principles/least-privilege.md`: tokens, roles, queries, permissions. Grant only what the task needs.
 - `principles/secrets-and-pii-never-logged.md`: logs, errors, prompts, analytics. No secrets or personal data, ever.
 - `principles/safe-defaults.md`: new endpoints, flags, config. Deny by default; fail closed.
-- `principles/dependency-hygiene.md`: adding or upgrading a package. Prefer none; pin, audit, and ask first.
 
 **Working style**
 - `principles/guard-the-context-window.md`: bulk reading. Send it to `analyst`; keep summaries here.
@@ -85,7 +88,8 @@ Read a principle's file in full the first time it applies in a session. In your 
 - You write the code in this session. Subagents start cold and slow the user down. This is a deliberate tradeoff against pstack's lead-delegates model: for product work at Momotombo's size, one deep session is faster than briefing and reviewing a delegate. Delegate when the work earns it: bulk reading, or tasks on disjoint files that truly run in parallel. The one exception is lead mode in `playbooks/parallel.md`, and only when the user approves it.
 - `analyst`: bulk reading or a wide search, so raw files stay out of this context.
 - `worker`: only for independent tasks that touch disjoint files, run in parallel, each in its own worktree (`playbooks/parallel.md`). You review every diff it returns.
-- `reviewer`, `security-reviewer`, `comment-sicko`: only in `playbooks/integrate.md`.
+- `reviewer`, `comment-sicko`: only in `playbooks/integrate.md`.
+- `security-reviewer`: in `playbooks/integrate.md`, and in `playbooks/production-ready.md` when auth, payments, personal data, uploads, or integrations changed. Once per change: integrate skips it if production-ready already ran it on the same diff.
 - A subagent sees nothing of this conversation. Give it the goal, file paths, constraints, and what to return.
 
 ## Verification
@@ -93,11 +97,12 @@ Read a principle's file in full the first time it applies in a session. In your 
 - While working, run only the project's fast check (`check:fast`, from its `AGENTS.md` or kitchen) or the tests that cover what you changed. Never the full suite after every edit.
 - Check behavior on the surface it lives on, only for what changed:
   - API or backend: call the endpoint or command and read the response and the stored data.
-  - Web screen: drive it in a browser (Playwright, the `webapp-testing` skill, or Claude in Chrome) and take a screenshot.
-  - Expo screen: run it in a local simulator (`npx expo run:ios`) with the dev server started as `EXPO_UNSTABLE_MCP_SERVER=1 npx expo start` (needs `expo-mcp` as a dev dependency, SDK 54+), then drive it with the Expo MCP local tools `automation_find_view`, `automation_tap`, and `automation_take_screenshot`. `simulator_start` is a billed cloud simulator: use it only when no local one exists (`eas-simulator` skill).
+  - Web screen: drive it with `agent-browser` (Pest browser tests in Laravel for flows worth keeping as tests; Playwright only if the project already uses it) and take screenshots at phone and desktop widths.
+  - Mobile screen (Expo, React Native, native Android or iOS): drive it with argent on a local simulator or emulator: `argent-react-native-app-workflow` to start the app, `argent-test-ui-flow` to drive and screenshot it, and `argent-create-e2e` to save the flow as an e2e test that runs again later. Never a billed cloud simulator (`simulator_start`) when a local one exists.
   - "Inconclusive" or the wrong surface is not a pass.
 - Run the full check command only in `playbooks/integrate.md`, in the background.
 - The comment guard hook reports comments an edit adds. Act on it in the same turn: remove them, or keep one that fits a `code-says-what` exception and say which.
+- A hook formats every edited file with the project's formatter; don't run the formatter by hand. The quality gate runs when you stop, on what this session changed: it blocks on added comments, on code changed without a test (once; say why if nothing is testable), and on a failing fast check. Treat its findings like a failing test.
 
 ## Reply
 

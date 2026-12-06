@@ -23,7 +23,8 @@ Review only the changes in question (`git diff <base>...HEAD`, staged changes, o
 - Performance: N+1 queries, unbounded loops or payloads, blocking the main thread.
 - Tests: behavior changed without a test that would catch the bug; tests that assert mocks or internals.
 - Lowered bar: new suppressions (`@ts-ignore`, `eslint-disable`, `# noqa`, `@phpstan-ignore`, baseline entries), skipped or deleted tests, removed or loosened assertions, stubs or empty `catch`, lowered thresholds or disabled rules. Report each as **Blocking** unless it is a one-line suppression of a style rule with its reason on the line, or the commit or PR shows the user approved it.
-- Bloat: duplicated logic, state copied and kept in sync instead of derived, legacy paths kept beside new ones, an invented pattern where the library documents one, a patch over an unexplained cause, validation of data that is already valid, needless regex. Report these as **Should fix** and name what to delete.
+- Hand-rolled solved problem: a regex, helper, validator, parser, or UI control written for something the framework, an installed package, or a well-known package already solves (dates, time zones, business hours, money, phone numbers, emails, CSV, permissions, state machines, dialogs, pickers). Report it as **Blocking** and name what to use (`momotombo-mode` `catalog.md`, `principles/use-the-ecosystem.md`).
+- Bloat: duplicated logic, state copied and kept in sync instead of derived, legacy paths kept beside new ones, an invented pattern where the library documents one, a patch over an unexplained cause, validation of data that is already valid. Report these as **Should fix** and name what to delete.
 
 ## When screens or components changed
 
@@ -32,6 +33,7 @@ Review only the changes in question (`git diff <base>...HEAD`, staged changes, o
 - **Accessibility**: semantic elements, a label for every control, visible focus, a full keyboard path, text contrast of at least 4.5:1, touch targets of at least 44pt on mobile, reduced motion respected.
 - **Responsive**: phone to desktop, no horizontal scroll, long text and names.
 - **Consistency**: the project's design-system components and tokens, not one-off styles. Copy says what the action does.
+- **Generated look**: a hand-built control where the design system has one (dialog, select, date picker, table), and the AI tells: purple or blue gradients, glows, gradient text, emoji labels, uppercase tracked labels, cards inside cards, everything centered, uneven spacing. Report as **Should fix** with the component or token to use (`momotombo-mode` `playbooks/ui.md`).
 
 Skip style nits a formatter or linter would catch.
 

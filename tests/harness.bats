@@ -422,3 +422,43 @@ harness() {
     [[ "$(readlink "$CODEX_HOME/AGENTS.md")" == "$REPO/global/AGENTS.md" ]] || return 1
     jq -e '.hooks.PreToolUse[0].hooks[0].command == "guard-bash.sh"' "$CODEX_HOME/hooks.json" >/dev/null || return 1
 }
+
+@test "install adds missing skill packs for both tools through a pinned skills CLI, and skips installed ones" {
+    mkdir -p "$TEST_TMP/bin"
+    printf '#!/bin/sh\necho "$*" >> "%s/npx-calls"\n' "$TEST_TMP" > "$TEST_TMP/bin/npx"
+    chmod +x "$TEST_TMP/bin/npx"
+    echo "owner/repo alpha beta" > "$REPO/global/skill-packs.txt"
+
+    PATH="$TEST_TMP/bin:$PATH" run harness install
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    grep -q -- "skills@1.8.1 add owner/repo --skill alpha --skill beta -g -a claude-code -a codex -y" "$TEST_TMP/npx-calls" || return 1
+
+    for home in "$HOME/.agents" "$HOME/.claude"; do
+        for skill in alpha beta; do mkdir -p "$home/skills/$skill" && echo x > "$home/skills/$skill/SKILL.md"; done
+    done
+    rm "$TEST_TMP/npx-calls"
+    PATH="$TEST_TMP/bin:$PATH" run harness install
+    [[ ! -f "$TEST_TMP/npx-calls" ]] || { cat "$TEST_TMP/npx-calls"; return 1; }
+
+    rm -r "$HOME/.agents/skills/beta"
+    PATH="$TEST_TMP/bin:$PATH" run harness install
+    grep -q -- "--skill beta" "$TEST_TMP/npx-calls" && ! grep -q -- "--skill alpha" "$TEST_TMP/npx-calls" || return 1
+}
+
+@test "check --fast --list picks the suites that cover the changed files" {
+    git -C "$REPO" init -q
+    mkdir -p "$REPO/tests"
+    touch "$REPO/tests/hooks.bats" "$REPO/tests/gate.bats" "$REPO/tests/init.bats"
+    run harness check --fast --list
+    [[ "$output" == *"tests/gate.bats"* && "$output" == *"tests/harness.bats"* ]] || { echo "$output"; return 1; }
+
+    git -C "$REPO" add -A
+    git -C "$REPO" -c user.email=t@t -c user.name=t commit -qm base
+    run harness check --fast --list
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "clean tree selected: $output"; return 1; }
+
+    echo "# change" >> "$REPO/global/hooks/guard-bash.sh"
+    echo "# doc" > "$REPO/project/docs/new.md"
+    run harness check --fast --list
+    [[ "$output" == $'tests/hooks.bats\ntests/init.bats' ]] || { echo "$output"; return 1; }
+}
