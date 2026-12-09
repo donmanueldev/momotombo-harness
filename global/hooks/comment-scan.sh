@@ -50,6 +50,7 @@ SKIP="$skip_re" exec awk '
         if (path ~ ENVIRON["SKIP"]) next
         fam = family(ext(path)); if (fam == "") next
         c = comment(line, fam); if (c == "") next
+        if (ext(path) == "rs" && path ~ /(^|\/)crates\// && c ~ /^\/\/[\/!]/) next
         key = path SUBSEP c
         if (kind == "-") { replaced[key] = 1; next }
         if (allowed(c)) next
