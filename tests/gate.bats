@@ -319,6 +319,22 @@ edit_one() {
     done
 }
 
+@test "comment scan allows rustdoc in the crates of a Rust workspace, and nothing else" {
+    for line in \
+        'crates/sentry/src/lib.rs|//! Reports errors to Sentry.' \
+        '/repo/crates/sentry/src/client.rs|    /// use sentry_laravel_rust::Sentry;'; do
+        run bash -c "printf '%s\t+%s\n' '${line%%|*}' '${line#*|}' | '$PROJECT_DIR/global/hooks/comment-scan.sh'"
+        [[ -z "$output" ]] || { echo "wrongly flagged: $line -> $output"; return 1; }
+    done
+    for line in \
+        'crates/sentry/src/lib.rs|// explains the next line' \
+        'src/main.rs|/// a doc comment outside crates/' \
+        'crates/app/src/view.ts|/// a triple slash in TypeScript'; do
+        run bash -c "printf '%s\t+%s\n' '${line%%|*}' '${line#*|}' | '$PROJECT_DIR/global/hooks/comment-scan.sh'"
+        [[ -n "$output" ]] || { echo "not flagged: $line"; return 1; }
+    done
+}
+
 @test "comment guard skips the generated and vendored paths the gate skips" {
     for path in src/vite-env.d.ts components/ui/button.tsx public/app.min.js .expo/types/router.ts; do
         run bash -c "jq -n --arg f '/app/$path' '{tool_name: \"Write\", tool_input: {file_path: \$f, content: \"// generated\nexport {};\"}}' | '$PROJECT_DIR/global/hooks/comment-guard.sh'"
