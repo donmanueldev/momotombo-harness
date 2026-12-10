@@ -88,6 +88,35 @@ stop_hook() {
     [[ "$output" == "no loop running here" ]] || return 1
 }
 
+@test "the agent sees how long the loop has been running" {
+    loop start --max 5 --done "false" "goal"
+    file=$(ls "$XDG_STATE_HOME"/momotombo-harness/loops/*.json)
+    jq '.started -= 300' "$file" > "$file.tmp" && mv "$file.tmp" "$file"
+    run stop_hook
+    [[ "$(jq -r .reason <<<"$output")" == *"round 1 of 5, 5 min since it started"* ]] || { echo "$output"; return 1; }
+}
+
+@test "a done command that fails with the same output three rounds in a row ends the loop early" {
+    loop start --max 10 --done "echo same error; exit 1" "goal"
+    run stop_hook
+    [[ "$(jq -r .reason <<<"$output")" != *"same as last round"* ]] || { echo "$output"; return 1; }
+    run stop_hook
+    [[ "$(jq -r .reason <<<"$output")" == *"same as last round"*"attack-the-premise"* ]] || { echo "$output"; return 1; }
+    run stop_hook
+    [[ "$status" -eq 0 && "$output" == *"same output 3 rounds in a row"* ]] || { echo "$output"; return 1; }
+    run loop status
+    [[ "$output" == "no loop running here" ]] || return 1
+}
+
+@test "a done command whose output changes keeps the loop going" {
+    loop start --max 5 --done 'n=$(cat count 2>/dev/null || echo 0); echo $((n + 1)) > count; echo "try $n"; exit 1' "goal"
+    for _ in 1 2 3; do
+        run stop_hook
+        [[ "$(jq -r .decision <<<"$output")" == "block" ]] || { echo "$output"; return 1; }
+        [[ "$(jq -r .reason <<<"$output")" != *"same as last round"* ]] || { echo "$output"; return 1; }
+    done
+}
+
 @test "a passing done command ends the loop and lets the agent stop" {
     loop start --max 5 --done "test -f done.txt" "create done.txt"
     run stop_hook

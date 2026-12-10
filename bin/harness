@@ -612,7 +612,7 @@ EOF
         echo "- When you are corrected on a convention, run \`codely-doc-create\` so it becomes a doc in \`docs/\`. Leave out Codely's mascot sign-off and course links from docs and replies."
     fi
     cat <<'EOF'
-- Commits and PRs follow the global harness rules: English Conventional Commits, made by the `git-ops` agent (spawn it by name; `/commit` and `/open-pr` are the user's shortcuts to it).
+- Commits and PRs follow the global harness rules: English Conventional Commits, made with the `git-conventions` skill (`/commit` and `/open-pr` are the user's shortcuts).
 
 ## Documentation
 
@@ -775,6 +775,7 @@ cmd_init() {
 frontmatter() { awk 'NR == 1 && $0 != "---" { exit } NR == 1 { next } /^---$/ { exit } { print }' "$1"; }
 body() { awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && /^---$/ { fm = 0; next } !fm { print }' "$1" | sed '/./,$!d'; }
 toml_string() { local s="${1//\\/\\\\}"; printf '"%s"' "${s//\"/\\\"}"; }
+preloaded_skills() { awk '/^skills:/{on=1; next} on && /^  - /{print $2; next} {on=0}' <<<"$1"; }
 
 # Claude's model tier maps to Codex effort; only the haiku tier pins a model (the cheap one).
 # Others inherit the session's model. Prints "<model or -> <effort>".
@@ -830,6 +831,11 @@ codex_agent() {
     echo "model_reasoning_effort = \"$effort\""
     echo "developer_instructions = '''"
     body "$file"
+    while read -r skill; do
+        [ -n "$skill" ] || continue
+        printf "\nPreloaded skill \`%s\` (its files are in ~/.agents/skills/%s/):\n\n" "$skill" "$skill"
+        body "$HARNESS_DIR/skills/$skill/SKILL.md"
+    done < <(preloaded_skills "$fm")
     echo "'''"
 }
 
@@ -942,7 +948,7 @@ cmd_validate() {
             [ -n "$skill" ] || continue
             [ -f "$HARNESS_DIR/skills/$skill/SKILL.md" ] ||
                 { fail "claude agent $name: preloads missing skill '$skill'"; errors=$((errors + 1)); }
-        done < <(awk '/^skills:/{on=1; next} on && /^  - /{print $2; next} {on=0}' <<<"$fm")
+        done < <(preloaded_skills "$fm")
     done
     for file in "$HARNESS_DIR"/global/codex/agents/*.toml; do
         [ -f "$file" ] || continue
@@ -1075,8 +1081,8 @@ cmd_loop() {
             [ -n "$goal" ] || die "give the goal: harness loop start --max N --done \"<command>\" \"<goal>\""
             [ ! -f "$file" ] || loop_stale "$file" || die "a loop is already running here (harness loop stop to end it)"
             mkdir -p "$LOOP_DIR"
-            jq -n --arg goal "$goal" --arg check "$done_command" --argjson max "$max" \
-                '{goal: $goal, done: $check, max: $max, iteration: 0}' > "$file"
+            jq -n --arg goal "$goal" --arg check "$done_command" --argjson max "$max" --argjson started "$(date +%s)" \
+                '{goal: $goal, done: $check, max: $max, iteration: 0, started: $started}' > "$file"
             ok "loop started: up to $max rounds, until \`$done_command\` passes" ;;
         stop)
             if [ -f "$file" ]; then rm "$file"; ok "loop stopped"; else skip "no loop running here"; fi ;;

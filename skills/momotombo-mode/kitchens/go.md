@@ -35,7 +35,7 @@ Verified against the Go, golangci-lint v2, and govulncheck docs (December 2026).
        - gofumpt
        - goimports
    ```
-   Run `golangci-lint config verify`. The `comments` preset turns off the doc-comment rules (`revive` `exported` and `package-comments`), which would demand the comments `principles/code-says-what.md` and the quality gate reject. A published library that needs godoc can drop it.
+   Run `golangci-lint config verify`. The `comments` preset turns off the doc-comment rules (`revive` `exported` and `package-comments`), which would demand a doc comment on every export: the restated docs `principles/code-says-what.md` rules out. A published library that needs godoc can drop it.
 3. One check command, in a `Makefile` or `Taskfile.yml`:
    - check: `golangci-lint fmt --diff && golangci-lint run && go test -race ./... && go tool govulncheck ./...`
    - fast check: `golangci-lint run --new-from-rev=HEAD && go test ./...`

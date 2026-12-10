@@ -4,7 +4,7 @@ For work that splits into independent tasks: several bugs, a feature's disjoint 
 
 **Outcome:** every task done and verified, without two agents ever touching the same file.
 
-**Lead mode** (opt-in): for audits, bug hunts, perf problems, release prep, or large refactors that need the whole codebase read first. Never start it on your own: suggest it in one line and wait for approval. In lead mode this session writes no code: it audits, plans, delegates, verifies, and reports, and runs on the most capable model. Add steps 0 and 1b below.
+**Lead mode** (opt-in): for audits, bug hunts, perf problems, release prep, or large refactors that need the whole codebase read first. Never start it on your own: suggest it in one line and wait for approval. In lead mode this session audits, plans, delegates, verifies, and reports, and runs on the most capable model. It writes code only to fix a small defect in returned work, when that is faster than sending it back. Add steps 0 and 1b below.
 
 0. **Audit (lead mode).** Read the project and list every problem with evidence: `file:line`, command output, measurements. Reproduce each bug before proposing a fix (`principles/fix-root-causes.md`).
 1. Split the work into tasks whose files don't overlap. Tasks that share a file, a migration, or a schema run one after another, never side by side (`principles/sequence-verifiable-units.md`).
@@ -13,7 +13,7 @@ For work that splits into independent tasks: several bugs, a feature's disjoint 
 3. Run them:
    - Claude Code: one `worker` per task with `isolation: "worktree"`, in the background, all in one message; or separate sessions with `start_session` when the user wants to watch each worker.
    - Codex: one session per task, each in its own worktree: `git worktree add ../<repo>-<task> -b <task-branch>`.
-4. Read every report. Unblock a stuck worker with a message. Send defective work back to the same worker with what's wrong; in lead mode, never fix it yourself.
+4. Read every report. Unblock a stuck worker with a message. Fix a small defect yourself; send larger defective work back to the same worker with what's wrong.
 5. Don't trust reports: review every diff yourself and run the full type check, tests, and measurements (`principles/prove-it-works.md`). Mark each task accepted, returned, or rejected. Bring accepted branches into the current branch one at a time, running the fast check after each. Remove the worktrees when done.
 
 **Stop:** when every task is accepted or rejected with evidence and the checks pass. Commit and push only with approval; dependencies follow `principles/use-the-ecosystem.md`.

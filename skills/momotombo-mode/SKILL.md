@@ -16,14 +16,14 @@ Ship less code of higher quality, and prove it works. The playbook, principle, a
 
 1. Say the goal and the smallest change that meets it in one line, then proceed.
 2. Follow the project's `AGENTS.md` (already loaded), read the rules in `.ai/rules/index.md` (Laravel Boost) that match the files you'll touch, and only the `docs/` its map lists for this task. Use the stack's official skills and, in Laravel, Boost's `search-docs`. The code, the docs, and live sources are the truth; memory is not.
-3. Pick the playbook, copy its steps into your todo list, and follow them.
+3. Pick the playbook and follow it.
 
 ## Playbooks
 
 | Playbook | When |
 |---|---|
 | `playbooks/investigate.md` | A question: how does X work, why is Y like this. No edits. |
-| (no playbook) | A trivial change: copy, a config value, a one-line fix. Change it, add or adjust the test if behavior changed, run the fast check, reply. No todo list, docs, or production-ready. |
+| (no playbook) | A trivial change: copy, a config value, a one-line fix. Change it, add or adjust the test if behavior changed, run the fast check, reply. No docs or production-ready. |
 | `playbooks/bug-fix.md` | Something is broken. |
 | `playbooks/feature.md` | New or changed behavior that fits in existing modules. Built test-first. |
 | `playbooks/ui.md` | A screen or component is created or changes (its "Size it" step keeps a small tweak small). |
@@ -45,7 +45,7 @@ Read a principle's file in full the first time it applies in a session. In your 
 - `principles/subtract-before-add.md`: before adding. Delete dead code, duplicates, and needless checks first.
 - `principles/fix-root-causes.md`: debugging. Fix where the system first went wrong, never around the symptom.
 - `principles/minimize-reader-load.md`: shaping code. Fewer layers, less hidden state, one-caller wrappers inlined.
-- `principles/code-says-what.md`: writing code. Names carry the what; a comment only for a why the code can't show.
+- `principles/code-says-what.md`: writing code. Names carry the what; a comment only for a non-obvious constraint or a why the code can't show.
 - `principles/build-the-lever.md`: repetitive or provable work. Write the script, codemod, or check instead of hand edits.
 - `principles/use-the-ecosystem.md`: before writing a helper, validator, regex, or UI primitive, and when adding a package. Built-in, installed, or well-known package first (`catalog.md`); generators before typing; install without asking when it meets the criteria.
 - `principles/attack-the-premise.md`: two fixes on one premise failed. Test the premise before a third fix.

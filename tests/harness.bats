@@ -353,6 +353,17 @@ snapshot() {
     ! grep -q -- "add #" "$TEST_TMP/npx-calls" || return 1
 }
 
+@test "codex-agents writes the skills a Claude agent preloads into its Codex instructions" {
+    printf -- '---\nname: demo\ndescription: Demo skill\nlicense: MIT\nmetadata:\n  version: "1.0.0"\n---\n# Demo rules\n\nStage explicit paths.\n' > "$REPO/skills/demo/SKILL.md"
+    printf -- '---\nname: git-ops\ndescription: Git\nmodel: haiku\nskills:\n  - demo\n---\nFollow the demo skill.\n' > "$REPO/global/claude/agents/git-ops.md"
+    harness codex-agents
+    toml="$REPO/global/codex/agents/git-ops.toml"
+    [[ "$(cat "$toml")" == *"Follow the demo skill."*"~/.agents/skills/demo/"*"# Demo rules"*"Stage explicit paths."*"'''" ]] || { cat "$toml"; return 1; }
+    [[ "$(cat "$toml")" != *"description: Demo skill"* ]] || { cat "$toml"; return 1; }
+    run harness validate
+    [[ "$output" != *"git-ops"*"drift"* ]] || { echo "$output"; return 1; }
+}
+
 @test "codex-agents removes generated agents whose Claude agent is gone and keeps hand-written ones" {
     printf -- '---\nname: planner\ndescription: Plan\nmodel: opus\n---\nBody\n' > "$REPO/global/claude/agents/planner.md"
     harness codex-agents

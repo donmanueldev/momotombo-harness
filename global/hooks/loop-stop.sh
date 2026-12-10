@@ -1,9 +1,12 @@
 #!/bin/bash
 # Stop hook for Claude and Codex. While `harness loop start` has a loop running for this repository,
-# each time the agent tries to stop it runs the loop's done command. If the command passes, or the
-# round limit is reached, the loop ends and the agent stops; otherwise the agent is sent back to
-# work with the goal and the command's failing output.
+# each time the agent tries to stop it runs the loop's done command. If the command passes, the
+# round limit is reached, or the command fails with the same output SAME_OUTPUT_LIMIT rounds in a
+# row, the loop ends and the agent stops; otherwise the agent is sent back to work with the goal,
+# the time since the loop started, and the command's failing output.
 set -euo pipefail
+
+SAME_OUTPUT_LIMIT=3
 
 input=$(cat)
 cwd=$(jq -r '.cwd // empty' <<<"$input")
@@ -35,8 +38,23 @@ if [ "$round" -ge "$max" ]; then
     exit 0
 fi
 
-jq --argjson round "$round" '.iteration = $round' "$file" > "$file.tmp" && mv "$file.tmp" "$file"
-reason="Autonomous loop, round $round of $max. The goal is not met yet: \`$done_command\` fails. Keep working toward it, following momotombo-mode; don't stop to ask.
+output_sum=$(printf '%s' "$result" | cksum | cut -d' ' -f1)
+same=$(jq -r --arg sum "$output_sum" 'if .last_output == $sum then (.same_rounds // 1) + 1 else 1 end' "$file")
+if [ "$same" -ge "$SAME_OUTPUT_LIMIT" ]; then
+    rm -f "$file"
+    echo "Loop stopped in round $round: \`$done_command\` failed with the same output $same rounds in a row. Report where it stands and what blocks it." >&2
+    exit 0
+fi
+
+jq --argjson round "$round" --arg sum "$output_sum" --argjson same "$same" \
+    '.iteration = $round | .last_output = $sum | .same_rounds = $same' "$file" > "$file.tmp" && mv "$file.tmp" "$file"
+started=$(jq -r '.started // empty' "$file")
+elapsed=""
+[ -z "$started" ] || elapsed=", $(( ($(date +%s) - started) / 60 )) min since it started"
+repeated=""
+[ "$same" -lt 2 ] || repeated="
+The output is the same as last round: the last change didn't move the check. Test the premise before another fix (momotombo-mode, principles/attack-the-premise.md). The loop ends if round $((round + 1)) fails the same way."
+reason="Autonomous loop, round $round of $max$elapsed. The goal is not met yet: \`$done_command\` fails. Keep working toward it, following momotombo-mode; don't stop to ask.$repeated
 
 Goal: $goal
 

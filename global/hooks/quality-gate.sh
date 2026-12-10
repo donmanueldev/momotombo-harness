@@ -1,11 +1,11 @@
 #!/bin/bash
 # SessionStart and Stop hook for Claude and Codex. At session start it records a snapshot of the
 # working tree, so the gate judges only what this session changed, never the user's earlier work.
-# When the agent tries to stop with source changes since that snapshot, it checks them: no added
-# comments (including files written through the shell, which the edit hook never sees), a test
-# changed alongside the code, and the project's fast check passing. A failure sends the agent back
-# with the findings, at most MAX_ROUNDS blocked stops in a row; then the diff is let through and
-# the user is told. A diff with no source files, a diff already judged, a running `harness loop`,
+# When the agent tries to stop with source changes since that snapshot, it checks them: each added
+# comment listed once for the agent to keep or delete (including files written through the shell,
+# which the edit hook never sees), a test changed alongside the code, and the fast check passing.
+# A failure sends the agent back with the findings, at most MAX_ROUNDS blocked stops in a row; then
+# the diff is let through and the user is told. A diff with no source files, a diff already judged, a running `harness loop`,
 # or MOMOTOMBO_GATE=off exits at once without output. The fast check comes only from the committed
 # AGENTS.md, CLAUDE.md, or package.json/composer.json scripts, never from a version this session
 # edited; it passes the Bash guard first and is killed after MOMOTOMBO_FAST_TIMEOUT seconds (600).
@@ -91,11 +91,16 @@ comments=$(git_diff -U0 "$base" "$current" | CHANGED="$changed" awk '
     /^\+\+\+ b\// { file = substr($0, 7); if (!(file in judged)) file = ""; next }
     /^\+\+\+ / { file = ""; next }
     /^(\+\+\+|---) / { next }
-    file != "" && /^[+-]/ { print file "\t" $0 }' | "$hooks_dir/comment-scan.sh")
-[ -z "$comments" ] || findings+="Comments added in this diff (momotombo-mode, principles/code-says-what.md). Remove them, including the ones a generator wrote, or rename, extract, or type the code so they aren't needed:
+    file != "" && /^[+-]/ { print file "\t" $0 }' | "$hooks_dir/comment-scan.sh" 1000 |
+    jq -R -r -n --slurpfile state "$file" '($state[0].comments_shown // []) as $seen
+        | [inputs | select(. as $c | any($seen[]; . == $c) | not)] | .[:10][]')
+if [ -n "$comments" ]; then
+    findings+="Comments added in this diff (momotombo-mode, principles/code-says-what.md). Keep the ones that state a non-obvious constraint or a why the code can't show; delete narration, banners, commented-out code, and TODOs, including the ones a generator wrote. Each comment is listed once:
 $comments
 
 "
+    save --arg c "$comments" '.comments_shown = ((.comments_shown // []) + ($c | split("\n")))'
+fi
 
 logic_changed=$(grep -E "$logic_re" <<<"$changed" | grep -Ev "$test_re" || true)
 tests_changed=$(grep -E "$test_re" <<<"$changed" || true)

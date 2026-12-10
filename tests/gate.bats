@@ -66,6 +66,29 @@ fake_npm() {
     [[ "$(jq -r .reason <<<"$output")" == *"src/two.ts:"*"// two"* ]] || return 1
 }
 
+@test "gate lists each added comment once, so a comment that states a constraint can stay" {
+    printf 'export const two = 2; // the API rejects 0\n' > "$APP/src/two.ts"
+    printf 'it("adds", () => {});\n' > "$APP/tests/two.test.ts"
+    run gate
+    [[ "$(jq -r .reason <<<"$output")" == *"// the API rejects 0"* ]] || { echo "$output"; return 1; }
+    run gate
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "re-flagged a kept comment: $output"; return 1; }
+
+    printf 'export const three = 3; // three\n' >> "$APP/src/two.ts"
+    run gate
+    [[ "$(jq -r .reason <<<"$output")" == *"// three"* ]] || { echo "$output"; return 1; }
+    [[ "$(jq -r .reason <<<"$output")" != *"rejects 0"* ]] || { echo "$output"; return 1; }
+}
+
+@test "gate lists comments past the first ten once the first ten were shown" {
+    for i in $(seq 1 12); do printf 'export const v%s = %s; // note %s\n' "$i" "$i" "$i"; done > "$APP/src/many.ts"
+    printf 'it("many", () => {});\n' > "$APP/tests/many.test.ts"
+    run gate
+    [[ "$(jq -r .reason <<<"$output")" == *"// note 10"* && "$(jq -r .reason <<<"$output")" != *"// note 11"* ]] || { echo "$output"; return 1; }
+    run gate
+    [[ "$(jq -r .reason <<<"$output")" == *"// note 11"*"// note 12"* ]] || { echo "$output"; return 1; }
+}
+
 @test "gate ignores comments that were already committed" {
     printf '// license header\nexport const one = 1;\n' > "$APP/src/one.ts"
     git -C "$APP" -c user.email=t@t -c user.name=t commit -qam header
@@ -210,12 +233,13 @@ session_start() {
 }
 
 @test "gate stops a fast check that runs past its timeout" {
-    fast_check 'sleep 30'
+    fast_check "sleep 120; touch $TEST_TMP/finished"
     source_change
     SECONDS=0
     MOMOTOMBO_FAST_TIMEOUT=1 run gate
-    [[ "$SECONDS" -lt 10 ]] || { echo "took ${SECONDS}s"; return 1; }
+    [[ "$SECONDS" -lt 60 ]] || { echo "took ${SECONDS}s"; return 1; }
     [[ "$(jq -r .reason <<<"$output")" == *"timed out after 1s"* ]] || { echo "$output"; return 1; }
+    [[ ! -e "$TEST_TMP/finished" ]] || { echo "the check ran to the end"; return 1; }
 }
 
 format_hook() {

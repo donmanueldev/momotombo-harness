@@ -1,7 +1,7 @@
 #!/bin/bash
 # PostToolUse hook for file edits: Claude's Edit, MultiEdit, and Write, and Codex's apply_patch
 # (matched through its Edit|Write aliases). It lists the comments an edit added to source code and
-# asks the agent to remove them, per momotombo-mode's code-says-what principle. Comments the edit
+# asks the agent to keep only the ones momotombo-mode's code-says-what principle allows. Comments the edit
 # only moved (present in the replaced text) don't count. The edit itself is never undone.
 set -euo pipefail
 
@@ -37,6 +37,6 @@ findings=$(edit_lines | "$(dirname "$0")/comment-scan.sh")
 
 [ -n "$findings" ] || exit 0
 
-reason="This edit added comments. Momotombo code says what it does through names and structure (momotombo-mode, principles/code-says-what.md). Remove each comment below, or rename, extract, or type the code so it isn't needed. Keep one only if it is a license header, a public API doc, an issue link, or a why forced by something outside the code (vendor, platform, protocol), and say which in your reply.
+reason="This edit added comments. Momotombo code says what it does through names and structure (momotombo-mode, principles/code-says-what.md). Keep a comment below only if it states a non-obvious constraint or a why the code can't show; delete narration, banners, commented-out code, and TODOs, or rename, extract, or type the code so they aren't needed.
 $findings"
 jq -n --arg reason "$reason" '{decision: "block", reason: $reason}'

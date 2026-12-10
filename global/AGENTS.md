@@ -32,14 +32,14 @@ Use a subagent only to keep bulk reading out of the main context, to run indepen
 
 | Task | Agent | Claude | Codex |
 |------|-------|--------|-------|
-| Commit, branch, push, pull request | `git-ops` | haiku | gpt-6-luna, low |
+| The `/commit` and `/open-pr` shortcuts | `git-ops` | haiku | gpt-6-luna, low |
 | Explore code, trace a flow, root-cause, research | `analyst` | sonnet | session model, medium |
 | Review a diff when integrating | `reviewer` | sonnet | session model, medium |
 | Review auth, payments, PII, uploads, integrations | `security-reviewer` | opus | session model, high |
 | Find comments that don't earn their place | `comment-sicko` | sonnet | session model, medium |
 | Independent code task run in parallel | `worker` | opus | session model, high |
 
-Commits and PRs go through `git-ops`: spawn it by name. `/commit` and `/open-pr` are the user's shortcuts to it in Claude.
+Commit, push, and open PRs in the main session with the `git-conventions` skill. `/commit` and `/open-pr` are the user's shortcuts that run those steps on `git-ops`.
 
 ## Verification
 
@@ -54,7 +54,7 @@ Builds, installs, test suites, migrations, Docker, deploys (subagents too):
 
 ## Safety
 
-- The comment guard reports comments an edit adds: remove them in the same turn, or keep one that fits an exception in `momotombo-mode` `principles/code-says-what.md` and say which.
+- The comment guard lists the comments an edit adds: keep the ones that state a non-obvious constraint or a why the code can't show (`momotombo-mode` `principles/code-says-what.md`), and delete the rest in the same turn.
 - Edited files are formatted by a hook. Before you stop, the quality gate checks what this session changed (comments, a test changed alongside the code, the fast check) and sends you back if it fails: fix the code, never the check.
 - The guard hook (`guard-bash.sh`, Claude and Codex, backed by Codex `.rules`) blocks force-pushes, skipping hooks, `reset --hard`, `clean -f`, discarding all changes, pushes to main, commits and merges on main/master/develop, recursive deletes of `/`, `~`, or `.`, and printing `.env` files. Don't work around it; ask the user.
 - Never read or print `.env` files, keys, or tokens.

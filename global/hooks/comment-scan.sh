@@ -1,12 +1,12 @@
 #!/bin/bash
 # Shared comment detector for comment-guard.sh (one edit) and quality-gate.sh (the whole diff).
 # Reads "path<TAB>+line" for added lines and "path<TAB>-line" for removed ones, and prints
-# "- path: comment" for each comment that was added (not just moved), at most 10.
+# "- path: comment" for each comment that was added (not just moved), at most $1 (default 10).
 set -euo pipefail
 # shellcheck source=global/hooks/paths.sh
 . "$(dirname "$(readlink "$0" || echo "$0")")/paths.sh"
 
-SKIP="$skip_re" exec awk '
+MAX="${1:-10}" SKIP="$skip_re" exec awk '
     function ext(path,    e) { e = tolower(path); sub(/.*\//, "", e); if (e ~ /\.blade\.php$/) return "blade"; sub(/.*\./, "", e); return e }
     function family(e) {
         if (e ~ /^(js|jsx|ts|tsx|mjs|cjs|go|rs|swift|kt|kts|java|dart|c|cc|cpp|h|m|mm|cs)$/) return "c"
@@ -56,4 +56,4 @@ SKIP="$skip_re" exec awk '
         if (allowed(c)) next
         if (!(key in seen)) { seen[key] = 1; order[++n] = key; shown[key] = path ": " c }
     }
-    END { for (i = 1; i <= n && shown_count < 10; i++) if (!(order[i] in replaced)) { print "- " shown[order[i]]; shown_count++ } }'
+    END { for (i = 1; i <= n && shown_count < ENVIRON["MAX"] + 0; i++) if (!(order[i] in replaced)) { print "- " shown[order[i]]; shown_count++ } }'
