@@ -42,7 +42,7 @@ Read a principle's file in full the first time it applies in a session. In your 
 
 **Core**
 - `principles/smallest-change.md`: sizing any diff. The smallest change that solves the problem; no layers "for later".
-- `principles/subtract-before-add.md`: before adding. Delete dead code, duplicates, and needless checks first.
+- `principles/subtract-before-add.md`: before adding. First delete dead code, duplicates, and needless checks in the code you are about to change.
 - `principles/fix-root-causes.md`: debugging. Fix where the system first went wrong, never around the symptom.
 - `principles/minimize-reader-load.md`: shaping code. Fewer layers, less hidden state, one-caller wrappers inlined.
 - `principles/code-says-what.md`: writing code. Names carry the what; a comment only for a non-obvious constraint or a why the code can't show.
