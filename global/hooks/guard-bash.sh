@@ -364,6 +364,20 @@ config_override() {
     return 0
 }
 
+# Only an explicit read counts: `git config <key>` writes once a value follows, and $(...), 2>&1, or
+# xargs can hide that value from this parser. Options that take a value could swallow the read flag.
+config_reads() {
+    [ "${1:-}" = get ] && return 0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --get | --get-all | --get-regexp) return 0 ;;
+            --local | --global | --system | --worktree | --show-origin | --show-scope | --name-only | --null | -z) shift ;;
+            *) return 1 ;;
+        esac
+    done
+    return 1
+}
+
 # Git accepts any unambiguous prefix of a long option (--har for --hard); match from $3 (default 4) characters.
 long_opt() {
     local t=${1%%=*}
@@ -422,7 +436,7 @@ check_git() {
                 esac
             done
             for t in "$@"; do
-                hooks_override "$t" && block "changing core.hooksPath skips the repository's hooks"
+                hooks_override "$t" && ! config_reads "$@" && block "changing core.hooksPath skips the repository's hooks (to read it: git config --get core.hooksPath)"
                 [ $reads -eq 0 ] && defines_alias "$t" && block "a git alias hides the command it runs from the guard"
             done
             ;;

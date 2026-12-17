@@ -374,6 +374,33 @@ XX"
     [[ "$status" -eq 0 ]] || return 1
 }
 
+@test "guard allows reading core.hooksPath with a read flag and blocks every other use" {
+    git -C "$TEST_TMP" init -q -b feature/x
+    CWD="$TEST_TMP"
+    expect_allowed \
+        'git config --get core.hooksPath' \
+        'git config --local --get core.hooksPath' \
+        'git config --show-origin --get-all core.hookspath' \
+        'git config --get-regexp core.hooksPath' \
+        'git config get core.hooksPath' \
+        'git status && git config --get core.hooksPath 2>/dev/null || echo none' \
+        'echo "hooks: $(git config --get core.hooksPath)"' || return 1
+    expect_blocked \
+        'git config core.hooksPath' \
+        'git config set core.hooksPath /dev/null' \
+        'git config --unset core.hooksPath' \
+        'git config unset core.hooksPath' \
+        'git config --add core.hooksPath /dev/null' \
+        'git config core.hooksPath -- --get' \
+        'git config core.hooksPath get' \
+        'git config --comment --get core.hooksPath /dev/null' \
+        'git config --file --get core.hooksPath /dev/null' \
+        'git config core.hooksPath $(echo /dev/null)' \
+        'git config core.hooksPath 2>&1 /dev/null' \
+        'echo /dev/null | xargs git config core.hooksPath' \
+        'git config --get core.hooksPath; git config core.hooksPath /dev/null' || return 1
+}
+
 @test "guard handles git push --repo without a refspec" {
     git -C "$TEST_TMP" init -q -b feature/x
     run guard 'git push --repo=origin'
