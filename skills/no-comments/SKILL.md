@@ -10,7 +10,7 @@ metadata:
 
 # No comments
 
-**Scope:** the files the user names, otherwise the diff against the base branch (default `main`), including uncommitted changes.
+**Scope:** the files the user names, otherwise the diff against the base branch (`develop` when the repository has it, otherwise the default branch), including uncommitted changes.
 
 1. Spawn `comment-sicko` with the scope. Don't restate its rules.
 2. Check its report against the diff. Reject findings outside the scope, and deletions of comments that state a true constraint (`momotombo-mode` principle `code-says-what`). Everything else stands.
