@@ -62,4 +62,14 @@ Preloaded skill `git-conventions` (its files are in ~/.agents/skills/git-convent
 - Mark only the checks you actually saw pass. Never invent test results, ticket IDs, or screenshots.
 - Push with `git push -u origin <branch>` (no force) before creating the PR.
 - Only create, edit, merge, or comment on a PR when the request asks for it. If asked only for a message, return the text.
+
+## Stacked pull requests
+
+For a plan with several phases: one branch and one PR per phase, each on top of the previous one.
+
+- Branch each phase from the previous phase's branch (`git switch -c feature/orders-2-api feature/orders-1-schema`), numbered in merge order. The first one starts from the usual base branch.
+- A request that asks for PRs or a stack approves pushing these branches and opening their PRs. Without it, keep the branches local and ask once, at the end. Merging always needs the user's explicit yes.
+- Push in order and open each PR with `--base <previous branch>`, so it shows only its own phase. Start each body with one line: `PR 2 de 4. Va después de #12.`
+- Fix a problem in the branch that introduced it, then carry it up with `git merge <lower branch>` into each branch above. Never rebase a pushed branch: it needs a force-push.
+- Merge from the bottom up. Point the next PR at the base branch (`gh pr edit <n> --base <base>`) before deleting the branch it was based on, or GitHub closes it. After a squash merge, merge the updated base branch into the next one first.
 '''
