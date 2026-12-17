@@ -27,7 +27,7 @@ Ship less code of higher quality, and prove it works. The playbook, principle, a
 | `playbooks/bug-fix.md` | Something is broken. |
 | `playbooks/feature.md` | New or changed behavior that fits in existing modules. Built test-first. |
 | `playbooks/ui.md` | A screen or component is created or changes (its "Size it" step keeps a small tweak small). |
-| `playbooks/big-feature.md` | Three or more vertical slices, a new data model, or a migration on shared data. |
+| `playbooks/big-feature.md` | Three or more vertical slices, a new data model, a migration on shared data, or a plan with several phases. Delivers one branch, and PR when asked, per phase. |
 | `playbooks/refactor.md` | Change structure without changing behavior. |
 | `playbooks/perf.md` | Something measured is slow. |
 | `playbooks/production-ready.md` | The team lead's pass at the end of a feature or big feature, and before integrating: users and roles, security, database, backend, frontend, devops. Only the lenses the change touched. |

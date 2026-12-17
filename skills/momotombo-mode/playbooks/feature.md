@@ -16,6 +16,6 @@
 3. Verify on the surface: run the fast check, then exercise the feature (request, command, or screen).
 4. Run `playbooks/production-ready.md` for the layers you touched.
 
-**Stop:** when it works on the surface and the fast check passes. The quality gate re-checks the diff when you stop. Don't commit unless the user asks.
+**Stop:** when it works on the surface and the fast check passes. The quality gate re-checks the diff when you stop. Don't commit unless the user asks, or this is a phase of `playbooks/big-feature.md`, which commits each one.
 
 **Reply:** what you built, the packages you added and why, the decisions you made, the evidence, and anything left open.
