@@ -849,7 +849,7 @@ cmd_codex_agents() {
     done
     for out in "$HARNESS_DIR"/global/codex/agents/*.toml; do
         [ -f "$out" ] && [ ! -f "$HARNESS_DIR/global/claude/agents/$(basename "$out" .toml).md" ] || continue
-        head -n 1 "$out" | grep -q "^# Generated from global/claude/agents/" || continue
+        grep -q "^# Generated from global/claude/agents/" < <(head -n 1 "$out") || continue
         rm "$out"
         ok "removed ${out#"$HARNESS_DIR"/} (its Claude agent is gone)"
     done
