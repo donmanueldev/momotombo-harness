@@ -42,7 +42,7 @@ MAX="${1:-10}" SKIP="$skip_re" exec awk '
         if (body == "" || body == "*") return 1
         if (body ~ /^@(param|return|var|template|extends|implements|property|method|throws|use|mixin|see|deprecated|internal|api|phpstan|psalm)/) return 1
         if (body ~ /(eslint-|prettier-ignore|biome-ignore|@ts-|phpstan-|phpcs:|noqa|type: ignore|pyright:|ruff:|istanbul ignore|c8 ignore|swiftlint:|nolint|SPDX-|[Cc]opyright|[Ll]icense|https?:\/\/)/) return 1
-        if (body ~ /^(-\*-|<reference |go:[a-z]+|\+build |MARK:|#?(end)?region([ \t]|$)|frozen_string_literal:|pragma: no cover)/) return 1
+        if (body ~ /^(-\*-|<reference |go:[a-z]+|\+build |swift-tools-version:|MARK:|#?(end)?region([ \t]|$)|frozen_string_literal:|pragma: no cover)/) return 1
         return 0
     }
     {

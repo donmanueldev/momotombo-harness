@@ -786,6 +786,57 @@ PY" \
         "python3 -c 'open(\".env.example\").read()'" || return 1
 }
 
+@test "guard doesn't read an interpreter's heredoc as shell commands" {
+    repo_on "$TEST_TMP" feature/x
+    mkdir "$TEST_TMP/main"
+    repo_on "$TEST_TMP/main" main
+    expect_allowed \
+        "python3 - <<'E'
+import sys, glob
+s = open('a.tsx').read()
+print(s[0], [l for l in s if l], sys.argv[1])
+for f in glob.glob('src/*.tsx'): print(f)
+E" \
+        "python3 - <<'E'
+s = s.replace(\"\"\"it's \`x\`; \$y\"\"\", 'z')
+E" \
+        "(cd app && python3 - <<'EOF'
+import subprocess
+files = subprocess.run(['git','ls-files','app','tests'],text=True)
+files = subprocess.run([\"git\",\"ls-files\",\"app\",\"tests\"],text=True)
+EOF
+  git ls-files lang; sed -n 1,67p app/a.php)" \
+        "node <<'E'
+const [a] = process.argv; \$el.value = a
+E" \
+        'php <<E
+<?php $a = [1]; $a[0];
+E' || return 1
+    expect_blocked \
+        "python3 - <<'E'
+print(s[0]); open('.env').read()
+E" \
+        "uv run python - <<'E'
+import os; os.system('git push -f')
+E" \
+        'python3 - <<E
+print("$(git push -f)")
+E' \
+        "cd main && python3 - <<'E'
+import os; os.system('git commit -m x')
+E" \
+        "ssh host python3 - <<'E'
+git push -f
+E" \
+        "python3 - <<'E'
+it's = s[0]
+E
+git push -f" \
+        "bash <<'E'
+\$cmd --now
+E" || return 1
+}
+
 @test "guard blocks git aliases, index-level discards, and moving protected branches" {
     repo_on "$TEST_TMP" feature/x
     expect_blocked \

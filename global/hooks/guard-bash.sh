@@ -22,18 +22,22 @@ cwd=$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null)
 # Drop heredoc bodies (commit messages, PR bodies, file contents): they are data, not commands,
 # unless the line feeds them to a shell or an interpreter. Openers are found the way the shell finds
 # them: not inside quotes, comments, or $((...)), but inside $(...). A body whose terminator never
-# comes is kept, so a stray `<<` can't hide the commands after it.
-body_free=$(awk -v q="'" '
+# comes is kept, so a stray `<<` can't hide the commands after it. A body only an interpreter runs
+# leaves with a mark on each line, to be checked as code; with an unquoted delimiter the shell runs
+# its $(...) first, so that one stays with the commands.
+code_mark=$'\001'
+split_body=$(awk -v q="'" -v mark="$code_mark" '
     function push(s, p) { st[++sp] = s; par[sp] = p }
-    function feeds(line,   n, k, x, w) {
+    function feeds(line,   n, k, x, w, code) {
         n = split(line, w, /[ \t|;&()<>]+/)
         for (k = 1; k <= n; k++) {
             x = w[k]; gsub("[\"" q "\\\\]", "", x); sub(/.*\//, "", x)
-            if (x ~ /^(sh|bash|zsh|dash|ksh|fish|ssh|eval|source|\.|python[0-9.]*|node|nodejs|deno|bun|php|ruby|perl|lua|osascript|pwsh)$/) return 1
+            if (x ~ /^(sh|bash|zsh|dash|ksh|fish|ssh|eval|source|\.|pwsh)$/) return 1
+            if (x ~ /^(python[0-9.]*|node|nodejs|deno|bun|php|ruby|perl|lua|osascript)$/) code = 2
         }
-        return 0
+        return code + 0
     }
-    function opens(line,   n, i, c, nx, top, w, first, k) {
+    function opens(line,   n, i, c, nx, top, w, first, k, fed, lit) {
         n = length(line); i = 1; first = nd + 1
         while (i <= n) {
             c = substr(line, i, 1); nx = substr(line, i + 1, 1); top = st[sp]
@@ -75,10 +79,11 @@ body_free=$(awk -v q="'" '
                 i += 2
                 if (substr(line, i, 1) == "-") i++
                 while (i <= n && substr(line, i, 1) ~ /[ \t]/) i++
-                w = ""
+                w = ""; lit = 0
                 while (i <= n) {
                     c = substr(line, i, 1)
                     if (c ~ /[ \t;&|<>()]/) break
+                    if (c == q || c == "\"" || c == "\\") lit = 1
                     if (c == q || c == "\"") {
                         i++
                         while (i <= n && substr(line, i, 1) != c) { w = w substr(line, i, 1); i++ }
@@ -87,21 +92,31 @@ body_free=$(awk -v q="'" '
                     if (c == "\\") { w = w substr(line, i + 1, 1); i += 2; continue }
                     w = w c; i++
                 }
-                if (w != "") delim[++nd] = w
+                if (w != "") { delim[++nd] = w; literal[nd] = lit }
                 continue
             }
             i++
         }
-        if (nd >= first && feeds(line)) for (k = first; k <= nd; k++) keep[k] = 1
+        if (nd >= first && (fed = feeds(line))) for (k = first; k <= nd; k++) keep[k] = fed
     }
     nd > cur {
         t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t)
-        if (keep[cur + 1]) print; else held = held $0 "\n"
-        if (t == delim[cur + 1]) { cur++; held = "" }
+        if (keep[cur + 1] == 1) print; else { held = held $0 "\n"; code = code mark $0 "\n" }
+        if (t == delim[cur + 1]) {
+            cur++
+            if (keep[cur] == 2) printf "%s", (literal[cur] || held !~ /\$\(|`/) ? code : held
+            held = code = ""
+        }
         next
     }
     { print; opens($0) }
     END { if (nd > cur) printf "%s", held }' <<<"$command")
+body_free=$split_body
+code_body=""
+if [[ "$split_body" == *"$code_mark"* ]]; then
+    body_free=$(grep -v "^$code_mark" <<<"$split_body")
+    code_body=$(sed -n "s/^$code_mark//p" <<<"$split_body")
+fi
 
 # Resolve quoting left to right, drop backslash escapes and comments. In flat mode every quoted
 # string is inlined. In data mode a quoted string stays one placeholder word (Q), so a message
@@ -155,7 +170,7 @@ words() {
                 out = out c; i++
             }
             printf "%s", out
-        }' <<<"$body_free"
+        }' <<<"$2"
 }
 
 normalize() {
@@ -173,10 +188,16 @@ normalize() {
         -e 's#(^|[[:space:];])[/~$.][^[:space:];]*/(git|rm)([[:space:]]|;|$)#\1\2\3#g'
 }
 
-data_words=$(words data)
-flat_words=$(words flat)
+data_words=$(words data "$body_free")
+flat_words=$(words flat "$body_free")
 data=$(tr '\n' ';' <<<"$data_words" | normalize)
 flat=$(tr "\n\"'" ' ' <<<"$flat_words" | normalize)
+code_words=""
+code_flat=""
+if [ -n "$code_body" ]; then
+    code_words=$(words flat "$code_body")
+    code_flat=$(tr "\n\"'" ' ' <<<"$code_words" | normalize)
+fi
 
 # Sets resolved to the directory a cd (or git -C) into target lands in, the way cd's logical paths
 # work, without forking: the guard runs before every command.
@@ -907,14 +928,14 @@ if [ $stdin_shell -eq 1 ]; then
     stdin_pass=1
     scan "$(sed -E 's/(^|;)[[:space:]]*(echo|printf)([[:space:]]+-[A-Za-z]+)*[[:space:]]+/\1/g' <<<"$flat")"
 fi
-if [ $interp_code -eq 1 ]; then
+if [ $interp_code -eq 1 ] || [ -n "$code_body" ]; then
     while IFS= read -r token; do
         [ -n "$token" ] && is_secret_env "$token" && secret_block "$token"
-    done <<<"$(tr -s " \t\n(){},;\"\`+<>|&'\133\135" '\n' <<<"$flat_words")"
+    done <<<"$(tr -s " \t\n(){},;\"\`+<>|&'\133\135" '\n' <<<"$flat_words $code_words")"
     flat_pass=1
     stdin_pass=0
     code_pass=1
-    scan "$(tr '\133\135{},' '     ' <<<"$flat")"
+    scan "$(tr '\133\135{},' '     ' <<<"$flat;$code_flat")"
 fi
 
 exit 0

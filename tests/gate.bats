@@ -333,6 +333,8 @@ edit_one() {
         'main.go|// +build linux' \
         'main.go|x := f() //nolint:errcheck' \
         'View.swift|// MARK: - Body' \
+        'Package.swift|// swift-tools-version: 6.4' \
+        'Package.swift|// swift-tools-version:5.9' \
         'View.swift|// swiftlint:disable force_cast' \
         'a.ts|// #region filters' \
         'A.php|#endregion' \
