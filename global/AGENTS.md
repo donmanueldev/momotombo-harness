@@ -24,7 +24,7 @@ Momotombo products use **Laravel + Inertia.js + React + TypeScript + Tailwind CS
 
 ## Approval boundary
 
-Proceed without asking on anything local and reversible. Ask before anything that leaves the machine or is hard to undo: push, merge, deploy, external messages, production or shared data, migrations on shared data, seeders, database resets, releases, and dependencies outside the install criteria in `momotombo-mode` (`principles/use-the-ecosystem.md`: framework majors, copyleft or paid licenses, replacing an existing package, machine-wide tools, native packages in Expo apps that ship over-the-air updates).
+Proceed without asking on anything local and reversible. Ask before anything that leaves the machine or is hard to undo: push, merge, deploy, external messages, production or shared data, migrations on shared data, seeders, database resets, releases, and dependencies outside the install criteria in `momotombo-mode` (`principles/use-the-ecosystem.md`: framework majors, copyleft or paid licenses, replacing an existing package, machine-wide tools, native packages in Expo apps that ship over-the-air updates). Asking for PRs or a stack is the approval to push those branches and open the PRs, never to merge them.
 
 ## Subagents
 

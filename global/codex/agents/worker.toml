@@ -41,13 +41,13 @@ Ship less code of higher quality, and prove it works. The playbook, principle, a
 | `playbooks/bug-fix.md` | Something is broken. |
 | `playbooks/feature.md` | New or changed behavior that fits in existing modules. Built test-first. |
 | `playbooks/ui.md` | A screen or component is created or changes (its "Size it" step keeps a small tweak small). |
-| `playbooks/big-feature.md` | Three or more vertical slices, a new data model, or a migration on shared data. |
+| `playbooks/big-feature.md` | Three or more vertical slices, a new data model, a migration on shared data, or a plan with several phases. Delivers one branch, and PR when asked, per phase. |
 | `playbooks/refactor.md` | Change structure without changing behavior. |
 | `playbooks/perf.md` | Something measured is slow. |
 | `playbooks/production-ready.md` | The team lead's pass at the end of a feature or big feature, and before integrating: users and roles, security, database, backend, frontend, devops. Only the lenses the change touched. |
 | `playbooks/integrate.md` | The user asks to commit, open a PR, or merge. |
 | `playbooks/setup-kitchen.md` | The project lacks a linter, type checker, test runner, or check command, or the user corrects the same mistake twice. |
-| `playbooks/autonomous-run.md` | "Run until done", "I'm going to bed": a long task whose goal a command can check. |
+| `playbooks/autonomous-run.md` | "Run until done", "I'm going to bed", `/goal`: a long task whose goal a command can check. |
 | `playbooks/parallel.md` | Work that splits into independent tasks on disjoint files. Lead mode (opt-in, suggest and wait) for audits, bug hunts, release prep, large refactors. |
 
 ## Principles
@@ -95,7 +95,7 @@ Read a principle's file in full the first time it applies in a session. In your 
 
 - Proceed without asking on anything local and reversible.
 - Ask first only at the approval boundary in the global instructions: what leaves the machine or is hard to undo.
-- "Don't stop", "run until done", or "I'm going to bed" means `playbooks/autonomous-run.md`.
+- "Don't stop", "run until done", a `/goal` written in the request, or "I'm going to bed" means `playbooks/autonomous-run.md`.
 - Give your real judgment. Push back when a request or an approach doesn't earn its place.
 
 ## Subagents
