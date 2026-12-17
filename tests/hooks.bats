@@ -1009,3 +1009,23 @@ E" || return 1
         [[ "$status" -eq 0 ]] || { echo "blocked: $command ($output)"; return 1; }
     done
 }
+
+@test "guard reads an escaped route group as part of the path" {
+    repo_on "$TEST_TMP" feature/x
+    mkdir -p "$TEST_TMP/main/src/app/(tabs)"
+    repo_on "$TEST_TMP/main" main
+    expect_allowed \
+        'cat src/app/\(tabs\)/*.tsx' \
+        'wc -l src/app/\(auth\)/\(tabs\)/*.tsx src/app/\[id\].tsx' \
+        'git add src/app/\(tabs\)/index.tsx && git diff --stat' \
+        'find . \( -name "*.ts" -o -name "*.tsx" \) -print' || return 1
+    expect_blocked \
+        'cat src/app/\(tabs\)/.env' \
+        'cat src/app/\(tabs\)/index.tsx; git push -f' \
+        'eval \(git push -f\)' \
+        'eval \( git push -f \)' \
+        'eval true\;\(git push -f\)' \
+        'cd main/src/app/\(tabs\) && git commit -m x' \
+        'cd main/src/app/\(tabs\) && git push' \
+        'git -C main/src/app/\(tabs\) commit -m x' || return 1
+}

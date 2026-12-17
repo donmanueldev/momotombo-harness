@@ -144,7 +144,14 @@ words() {
             n = length(s); i = 1
             while (i <= n) {
                 c = substr(s, i, 1)
-                if (c == "\\") { out = out substr(s, i + 1, 1); i += 2; continue }
+                if (c == "\\") {
+                    d = substr(s, i + 1, 1)
+                    # A route group in a path (app/\(tabs\)/x) keeps its parentheses as marks that
+                    # resolve_dir turns back. Elsewhere they stay: eval could run what they hold.
+                    if (d == "(" && substr(s, i - 1, 1) == "/") { group = 1; d = "\002" }
+                    else if (d == ")" && group) { group = 0; d = "\003" }
+                    out = out d; i += 2; continue
+                }
                 if (c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t\n;&|()<>]/)) {
                     while (i <= n && substr(s, i, 1) != "\n") i++
                     continue
@@ -206,6 +213,8 @@ resolve_dir() {
     local parts=()
     target=${target/#\~/$HOME}
     target=${target/#\$HOME/$HOME}
+    target=${target//$'\002'/(}
+    target=${target//$'\003'/)}
     [[ "$target" = /* ]] || target="$base/$target"
     [ -f "$target" ] && target=${target%/*}
     IFS=/ read -ra parts <<<"$target"
