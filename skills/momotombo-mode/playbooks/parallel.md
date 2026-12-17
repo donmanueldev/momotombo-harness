@@ -14,7 +14,7 @@ For work that splits into independent tasks: several bugs, a feature's disjoint 
    - Claude Code: one `worker` per task with `isolation: "worktree"`, in the background, all in one message; or separate sessions with `start_session` when the user wants to watch each worker.
    - Codex: one session per task, each in its own worktree: `git worktree add ../<repo>-<task> -b <task-branch>`.
 4. Read every report. Unblock a stuck worker with a message. Fix a small defect yourself; send larger defective work back to the same worker with what's wrong.
-5. Don't trust reports: review every diff yourself and run the full type check, tests, and measurements (`principles/prove-it-works.md`). Mark each task accepted, returned, or rejected. Bring accepted branches into the current branch one at a time, running the fast check after each. Remove the worktrees when done.
+5. Don't trust reports: review every diff yourself and run the full type check, tests, and measurements (`principles/prove-it-works.md`). Mark each task accepted, returned, or rejected. Workers leave their work uncommitted, so there is nothing to merge: apply each accepted worktree's diff, new files included, to the current branch one at a time, running the fast check after each. Remove the worktrees when done.
 
 **Stop:** when every task is accepted or rejected with evidence and the checks pass. Commit and push only with approval; dependencies follow `principles/use-the-ecosystem.md`.
 
