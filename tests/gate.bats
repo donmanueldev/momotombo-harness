@@ -80,13 +80,13 @@ fake_npm() {
     [[ "$(jq -r .reason <<<"$output")" != *"rejects 0"* ]] || { echo "$output"; return 1; }
 }
 
-@test "gate lists comments past the first ten once the first ten were shown" {
-    for i in $(seq 1 12); do printf 'export const v%s = %s; // note %s\n' "$i" "$i" "$i"; done > "$APP/src/many.ts"
+@test "gate lists every added comment in one round, however many there are" {
+    for i in $(seq 1 50); do printf 'export const v%s = %s; // note %s\n' "$i" "$i" "$i"; done > "$APP/src/many.ts"
     printf 'it("many", () => {});\n' > "$APP/tests/many.test.ts"
     run gate
-    [[ "$(jq -r .reason <<<"$output")" == *"// note 10"* && "$(jq -r .reason <<<"$output")" != *"// note 11"* ]] || { echo "$output"; return 1; }
+    [ "$(jq -r .reason <<<"$output" | grep -c '// note ')" -eq 50 ] || { echo "$output"; return 1; }
     run gate
-    [[ "$(jq -r .reason <<<"$output")" == *"// note 11"*"// note 12"* ]] || { echo "$output"; return 1; }
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "took another round: $output"; return 1; }
 }
 
 @test "gate ignores comments that were already committed" {

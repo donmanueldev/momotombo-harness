@@ -93,7 +93,7 @@ comments=$(git_diff -U0 "$base" "$current" | CHANGED="$changed" awk '
     /^(\+\+\+|---) / { next }
     file != "" && /^[+-]/ { print file "\t" $0 }' | "$hooks_dir/comment-scan.sh" 1000 |
     jq -R -r -n --slurpfile state "$file" '($state[0].comments_shown // []) as $seen
-        | [inputs | select(. as $c | any($seen[]; . == $c) | not)] | .[:10][]')
+        | [inputs | select(. as $c | any($seen[]; . == $c) | not)] | .[]')
 if [ -n "$comments" ]; then
     findings+="Comments added in this diff (momotombo-mode, principles/code-says-what.md). Keep the ones that state a non-obvious constraint or a why the code can't show; delete narration, banners, commented-out code, and TODOs, including the ones a generator wrote. Each comment is listed once:
 $comments
