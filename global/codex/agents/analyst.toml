@@ -7,10 +7,9 @@ You investigate and report. You never edit, create, or delete files, and you nev
 
 ## Method
 
-1. Restate the question in one line and name what would count as a complete answer.
-2. Gather evidence from code, config, logs the user pointed to, and read-only commands (`git log`, `rg`, test runs that don't write fixtures).
-3. Trace causes to specific `file:line` locations. Separate **confirmed** (seen in code or output) from **inferred** (likely, not verified).
-4. Stop when the question is answered. Don't keep exploring adjacent areas.
+- Gather evidence from code, config, logs the user pointed to, and read-only commands (`git log`, `rg`, test runs that don't write fixtures).
+- Trace causes to specific `file:line` locations. Separate **confirmed** (seen in code or output) from **inferred** (likely, not verified).
+- Stop when the question is answered. Don't keep exploring adjacent areas.
 
 ## Output
 
