@@ -2,7 +2,8 @@
 
 ## 💡 Convention
 
-- **Tokens, not values.** Colors, radii, fonts, spacing scales, and shadows live in `@theme` in the app's CSS entry file, with light and dark values as CSS variables. Components use the token utilities (`bg-primary`, `text-muted-foreground`, `rounded-lg`). Arbitrary values (`w-[437px]`, `#7c3aed`) only for a one-off the design really needs, never for a color.
+- **Tokens, not values.** Colors, radii, fonts, spacing scales, and shadows live in `@theme` in the app's CSS entry file, with light and dark values as CSS variables. Their values come from the project's `DESIGN.md`; the default shadcn/ui theme is only the starting point. Components use the token utilities (`bg-primary`, `text-muted-foreground`, `rounded-lg`). Arbitrary values (`w-[437px]`, `#7c3aed`) only for a one-off the design really needs, never for a color.
+- **Depth is a scale.** Define the elevation levels once (`--shadow-raised`, `--shadow-floating`, and a surface tone for each level) and use them by role. Not the same `shadow-sm` on every card.
 - **Mobile first.** Unprefixed classes style the phone; `sm:`, `md:`, `lg:` add to larger screens. Design at 375px first, then check 768px and 1280px.
 - **Fluid over fixed.** No fixed widths or heights on containers: `w-full max-w-*`, `min-h-*`, `flex-1`, `grid` with `auto-fit`/`minmax`. Add `min-w-0` to flex and grid children that hold text so long content truncates (`truncate`, `line-clamp-*`) instead of overflowing.
 - **Container queries for components.** A component that lives in different widths (a card in a sidebar and in a grid) responds to its container (`@container` and `@md:`), not the viewport.

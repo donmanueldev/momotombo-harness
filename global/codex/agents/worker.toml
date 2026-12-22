@@ -40,7 +40,7 @@ Ship less code of higher quality, and prove it works. The playbook, principle, a
 | (no playbook) | A trivial change: copy, a config value, a one-line fix. Change it, add or adjust the test if behavior changed, run the fast check, reply. No docs or production-ready. |
 | `playbooks/bug-fix.md` | Something is broken. |
 | `playbooks/feature.md` | New or changed behavior that fits in existing modules. Built test-first. |
-| `playbooks/ui.md` | A screen or component is created or changes (its "Size it" step keeps a small tweak small). |
+| `playbooks/ui.md` | A screen or component is created or changes, or the user says the UI looks bad, generic, or flat (its "Size it" step keeps a small tweak small). |
 | `playbooks/big-feature.md` | Three or more vertical slices, a new data model, a migration on shared data, or a plan with several phases. Delivers one branch, and PR when asked, per phase. |
 | `playbooks/refactor.md` | Change structure without changing behavior. |
 | `playbooks/perf.md` | Something measured is slow. |
@@ -105,7 +105,8 @@ Read a principle's file in full the first time it applies in a session. In your 
 - `worker`: only for independent tasks that touch disjoint files, run in parallel, each in its own worktree (`playbooks/parallel.md`). You review every diff it returns.
 - `reviewer`, `comment-sicko`: only in `playbooks/integrate.md`.
 - `security-reviewer`: in `playbooks/integrate.md`, and in `playbooks/production-ready.md` when auth, payments, personal data, uploads, or integrations changed. Once per change: integrate skips it if production-ready already ran it on the same diff.
-- A subagent sees nothing of this conversation. Give it the goal, file paths, constraints, and what to return.
+- `design-critic`: only in `playbooks/ui.md`, on design work (a new screen, a redesign, a layout change), never on a tweak. It judges the screenshots, not the code.
+- A subagent sees nothing of this conversation. Give it the goal, file paths, constraints, and what to return. Its findings are input, not orders: check each one and act on those that hold.
 
 ## Verification
 
@@ -113,7 +114,7 @@ Read a principle's file in full the first time it applies in a session. In your 
 - Check behavior on the surface it lives on, only for what changed:
   - API or backend: call the endpoint or command and read the response and the stored data.
   - Web screen: drive it with `agent-browser` (Pest browser tests in Laravel for flows worth keeping as tests; Playwright only if the project already uses it) and take screenshots at phone and desktop widths.
-  - Mobile screen (Expo, React Native, native Android or iOS): drive it with argent on a local simulator or emulator: `argent-react-native-app-workflow` to start the app, `argent-test-ui-flow` to drive and screenshot it, and `argent-create-e2e` to save the flow as an e2e test that runs again later. Never a billed cloud simulator (`simulator_start`) when a local one exists.
+  - Mobile screen (Expo, React Native, native Android or iOS): drive it with argent on a local simulator or emulator: `argent-metro-debugger` to start a React Native app, `argent-ui-testing` to drive and screenshot it, and `argent-create-e2e` to save the flow as an e2e test that runs again later. Never a billed cloud simulator (`simulator_start`) when a local one exists.
   - "Inconclusive" or the wrong surface is not a pass.
 - Run the full check command only in `playbooks/integrate.md`, in the background.
 - The hooks (comment guard, format on edit, quality gate) are described in the global instructions, under Safety. Don't run the formatter by hand, and treat a hook finding like a failing test.

@@ -12,7 +12,7 @@ The installed skills own the how-to: `expo-module` (Expo Modules API, from Kotli
 | Spotless with ktlint (Kotlin) and google-java-format (Java) | formatting |
 | detekt | Kotlin complexity, code smells, unsafe calls |
 | JUnit + Robolectric (`./gradlew test`), instrumented tests (`connectedAndroidTest`) | behavior |
-| argent (`argent-test-ui-flow`, `argent-create-e2e`) | the flow on a real emulator, recorded as an e2e test |
+| argent (`argent-ui-testing`, `argent-create-e2e`) | the flow on a real emulator, recorded as an e2e test |
 
 ## Setup
 
@@ -24,7 +24,7 @@ The installed skills own the how-to: `expo-module` (Expo Modules API, from Kotli
    - fast check: `./gradlew spotlessCheck detekt testDebugUnitTest`
    In an Expo app with Continuous Native Generation, `npx expo prebuild --clean` regenerates `android/`, so never configure plugins or lint settings there. Format and lint the tracked module sources (`modules/<name>/android/src`) with the ktlint and detekt command-line tools from the app's `check`, and run the module's unit tests through the generated project in CI (`npx expo prebuild && cd android && ./gradlew :<module>:testDebugUnitTest`).
 5. Name both in the project's `AGENTS.md`.
-6. Verify on a device: boot an emulator with argent (`argent-android-emulator-setup`), run the app, drive the changed flow, and save it as an e2e test (`argent-create-e2e`).
+6. Verify on a device: boot an emulator with argent (`argent-targets`), run the app, drive the changed flow, and save it as an e2e test (`argent-create-e2e`).
 7. Prove it: a `!!` on a nullable value, an unused private function, and a misformatted line; the check must fail. Revert them.
 
 ## App architecture

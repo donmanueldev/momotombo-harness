@@ -32,7 +32,7 @@ The Expo plugin skills own the how-to of routing (`expo-router`), native UI (`ex
    ```
 8. Native folders: with Continuous Native Generation, keep `/ios` and `/android` in `.gitignore` and regenerate them with `npx expo prebuild --clean`.
 9. Environment variables: read them only as `process.env.EXPO_PUBLIC_NAME` (static dot access; destructuring and `process.env['NAME']` are not inlined). Git-ignore `.env.local`. `EXPO_PUBLIC_*` values ship in the bundle: never secrets.
-10. Verify on a simulator, not only in tests: `npx expo run:ios` (or `run:android`), then drive the changed flow with argent (`argent-react-native-app-workflow`, `argent-test-ui-flow`) and save it as an e2e test with `argent-create-e2e`. Native module code (`modules/<name>/android`, `ios`) also follows `kitchens/android.md` and `kitchens/ios.md`.
+10. Verify on a simulator, not only in tests: `npx expo run:ios` (or `run:android`), then drive the changed flow with argent (`argent-metro-debugger`, `argent-ui-testing`) and save it as an e2e test with `argent-create-e2e`. Native module code (`modules/<name>/android`, `ios`) also follows `kitchens/android.md` and `kitchens/ios.md`.
 11. Prove it: add a component that copies a prop into state with `useEffect`, a `<Link href="/missing">`, an exported function nothing imports, and a duplicated 15-line block; `npm run check` must fail. Revert them.
 
 Check native config (`app.json`, config plugins, permissions) against the Expo docs for the project's SDK before changing it.

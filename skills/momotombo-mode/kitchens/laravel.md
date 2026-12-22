@@ -38,7 +38,7 @@ Verified against the Laravel 13, Larastan, Rector, rector-laravel, and Pest docs
 
 ## NativePHP
 
-A NativePHP app (desktop or mobile) is still a Laravel app: this kitchen applies. NativePHP's own guidelines and skill (through Boost) own its APIs. Verify a mobile build on a local simulator or emulator with argent (`argent-test-ui-flow`), and save the main flow with `argent-create-e2e`.
+A NativePHP app (desktop or mobile) is still a Laravel app: this kitchen applies. NativePHP's own guidelines and skill (through Boost) own its APIs. Verify a mobile build on a local simulator or emulator with argent (`argent-ui-testing`), and save the main flow with `argent-create-e2e`.
 
 ## What this enforces, and what stays with you
 

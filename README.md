@@ -10,7 +10,7 @@ Its structure is inspired by [Codely's agent-harness](https://github.com/CodelyT
 
 ## Why
 
-Most AI slop has five causes. The harness answers each one:
+Most AI slop has six causes. The harness answers each one:
 
 | Cause | Answer |
 |-------|--------|
@@ -18,6 +18,7 @@ Most AI slop has five causes. The harness answers each one:
 | Big changes nobody can review | For a large feature, the agent posts the data shape, contracts, and phases before building, and stops only for what crosses the approval boundary |
 | The same mistake comes back | A correction becomes a lint rule, test, or script; otherwise a versioned rule (Laravel Boost `record-rule`, or `codely-doc-create` outside Laravel) |
 | "Done" without proof | Agents verify what they changed and report exactly what ran |
+| Generic, flat screens | Real references studied first, a visual direction before code, one design skill per surface, a bar for depth and identity, and a fresh critic that sees only the screenshots (`playbooks/ui.md`) |
 | Generic, unsafe code | Principles for code, tests, architecture, and security, stack conventions, and reviews when you integrate |
 
 ## Two layers
@@ -29,7 +30,7 @@ harness install                            harness init
 ~/.claude + ~/.codex + ~/.agents           AGENTS.md (= CLAUDE.md): commands + docs map
   · global instructions (one file)         docs/: conventions that grow with every correction
   · momotombo-mode: playbooks + principles codely-doc-create, pinned in skills-lock.json
-  · 6 subagents, routed by model
+  · 7 subagents, routed by model
   · git-conventions, /commit, /open-pr, no-comments
   · guard hook, comment guard, format-on-edit, quality gate, loop hook, stall watcher, Codex rules
   · status line, settings
@@ -85,6 +86,7 @@ One table drives both tools (`global/AGENTS.md`):
 | `analyst` | sonnet | session model, medium | read-only exploration and root-cause analysis |
 | `reviewer` | sonnet | session model, medium | correctness and UI review when integrating |
 | `security-reviewer` | opus | session model, high | authz, injection, secrets, payments, uploads |
+| `design-critic` | opus | session model, high | critique of new or redesigned screens, from screenshots |
 | `comment-sicko` | sonnet | session model, medium | comments that don't earn their place (via `no-comments`) |
 | `worker` | opus | session model, high | independent code tasks run in parallel |
 
@@ -129,7 +131,7 @@ global/AGENTS.md         → ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
 global/claude/           Claude agents, status line, settings (merged)
 global/codex/            Codex agents (generated), .rules, hooks (merged)
 global/hooks/            guard-bash.sh, comment-guard.sh, comment-scan.sh, format-on-edit.sh, quality-gate.sh, loop-stop.sh (both tools), stall-watch.sh (Claude)
-global/skill-packs.txt   skills from other authors (Matt Pocock, Emil Kowalski, unslop, agent-browser, Kotlin), installed by `harness install`
+global/skill-packs.txt   skills from other authors (Matt Pocock, Emil Kowalski, taste-skill, Appllama, unslop, agent-browser, Kotlin), installed by `harness install`
 skills/                  → ~/.claude/skills and ~/.agents/skills
 project/                 what `harness init` copies: docs/ seeds and stacks/ lint configs
 bin/harness              the CLI (bash + jq)

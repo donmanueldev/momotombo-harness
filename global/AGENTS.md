@@ -18,6 +18,7 @@ Momotombo products use **Laravel + Inertia.js + React + TypeScript + Tailwind CS
 
 - **Laravel**: Laravel Boost. Read its guidelines (rendered into `AGENTS.md`), use its skills (`laravel-best-practices`, `testing-best-practices`, `inertia-react-development`, `pest-testing`, `tailwindcss-development`, `wayfinder-development`, and `filament-development` when Filament is installed), and its MCP tools: `search-docs` for version-matched docs, the database schema, routes, and logs. Record a project convention with Boost's `record-rule` tool (`.ai/rules/`).
 - **Expo**: the `expo-*` skills, and Software Mansion's `react-native-best-practices` for performance and its libraries.
+- **UI design**: every new screen, page, or redesign follows `momotombo-mode` `playbooks/ui.md`: real references studied first, a visual direction before code, one design skill per surface (`design-taste-frontend` on web, `appllama-app-design-skill` on Expo), real depth and identity, and a `design-critic` pass on the screenshots. A generic or flat screen is not done.
 - **AI agents**: Laravel stays the core. Build agents with the Laravel AI SDK (`laravel/ai`), stream them to React with `@laravel/stream-react`, and expose app tools with Laravel MCP (`laravel/mcp`). Run evals before and after changing a prompt, tool, or model; use structured output; validate and authorize tool input on the server; keep secrets and PII out of prompts and traces; keep a cost and latency budget; default to the latest Claude models.
 - **Next.js, Vue, NativePHP**: same rules, with that stack's installed skill (the Vercel plugin for Next.js and the AI SDK).
 - **PHP, Go, Rust, Android, iOS**: the matching kitchen in `momotombo-mode` (`kitchens/php.md`, `kitchens/go.md`, `kitchens/rust.md`, `kitchens/android.md`, `kitchens/ios.md`) sets up the lint, types, tests, and audit; the language's official docs own the rest.
@@ -36,6 +37,7 @@ Use a subagent only to keep bulk reading out of the main context, to run indepen
 | Explore code, trace a flow, root-cause, research | `analyst` | sonnet | session model, medium |
 | Review a diff when integrating | `reviewer` | sonnet | session model, medium |
 | Review auth, payments, PII, uploads, integrations | `security-reviewer` | opus | session model, high |
+| Critique a new or redesigned screen from its screenshots | `design-critic` | opus | session model, high |
 | Find comments that don't earn their place | `comment-sicko` | sonnet | session model, medium |
 | Independent code task run in parallel | `worker` | opus | session model, high |
 
@@ -43,7 +45,7 @@ Commit, push, and open PRs in the main session with the `git-conventions` skill.
 
 ## Verification
 
-Never claim something works without evidence. Report exactly what ran and passed, and mark anything not run as not verified.
+Never claim something works without evidence. Report exactly what ran and passed, and mark anything not run as not verified. Once a check passes, don't re-run it or benchmark unless the code changed, the user asks, or the change is risky (a migration, a bug that's hard to reproduce). List other work you notice at the end and leave it alone.
 
 ## Long-running commands
 

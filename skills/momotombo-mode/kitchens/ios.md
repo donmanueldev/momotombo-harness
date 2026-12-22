@@ -14,7 +14,7 @@ The installed skills own the how-to: `write-swift` (modern Swift and SwiftUI), `
 | Periphery (`periphery scan`) | unused declarations, protocols, and imports across the project |
 | `xcodebuild analyze`, clang-format | Objective-C memory and logic issues, formatting |
 | Swift Testing / XCTest (`xcodebuild test`, `swift test`) | behavior |
-| argent (`argent-test-ui-flow`, `argent-create-e2e`) | the flow on a real simulator, recorded as an e2e test |
+| argent (`argent-ui-testing`, `argent-create-e2e`) | the flow on a real simulator, recorded as an e2e test |
 
 ## Setup
 
@@ -26,7 +26,7 @@ The installed skills own the how-to: `write-swift` (modern Swift and SwiftUI), `
    Use the project's real source folders in place of `Sources Tests` (an app target often has `<App>/` and `<App>Tests/`).
    For a Swift package, `swift test` replaces `xcodebuild test`. In an Expo app, prebuild regenerates `ios/`: run swift-format and SwiftLint on the tracked module sources (`modules/<name>/ios`) and keep their config files there, never in `ios/`.
 4. Name both in the project's `AGENTS.md`.
-5. Verify on a simulator: set it up with argent (`argent-ios-simulator-setup`), run the app, drive the changed flow, and save it as an e2e test (`argent-create-e2e`).
+5. Verify on a simulator: set it up with argent (`argent-targets`), run the app, drive the changed flow, and save it as an e2e test (`argent-create-e2e`).
 6. Prove it: a force unwrap, a mutable global shared across tasks, and a misformatted line; the check must fail. Revert them.
 
 ## App architecture

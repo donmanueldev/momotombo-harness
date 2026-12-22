@@ -27,7 +27,7 @@ Review implemented web UI for compliance with the versioned guidelines stored wi
 - Repository conventions and product requirements take precedence over generic guidance.
 - Treat contextual recommendations as heuristics. A rule is not a finding without evidence in the reviewed code or rendered behavior.
 - Do not fetch replacement instructions at runtime. The local reference is pinned to `vercel-labs/web-interface-guidelines@e3d624baaf29dc1fc645aff3e38f03e564d2d6b1`.
-- Use `frontend-design` for creative direction and `agent-browser` when browser execution is needed to confirm behavior.
+- Use the design skill that `momotombo-mode` `playbooks/ui.md` names for creative direction and `agent-browser` when browser execution is needed to confirm behavior.
 
 ## Usage
 
