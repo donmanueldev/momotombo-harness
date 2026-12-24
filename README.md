@@ -62,7 +62,7 @@ harness install    # needed: it also removes the hooks that were retired from yo
 harness doctor
 ```
 
-Skills and plugins for one stack are no longer global: `install` prints the commands that remove or turn them off on the machine. First run `harness init` in each Expo or iOS project, which adds them there.
+Skills and plugins for one stack are no longer global: `install` prints the commands that remove or turn them off on the machine. First run `harness init` in each Expo or iOS project, which adds them there. Two cases need the command in their kitchen: converting Java to Kotlin (`kitchens/android.md`) and Swift modules in an Expo app (`kitchens/ios.md`).
 
 `install` never turns strict mode on. In each product repo, ask the agent to update `check:fast` from its kitchen: the old one ran the whole suite.
 

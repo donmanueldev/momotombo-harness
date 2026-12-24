@@ -14,7 +14,7 @@ The screens of a big feature, or any screen or redesign when the user asks for t
 These win over a design skill that prefers flat surfaces. A purple-to-blue wash, a glow, or gradient text is still a tell.
 
 1. **Read what is decided**, in this order: the user's words and images, `DESIGN.md` or the real brand, the bar, the existing tokens and screens, then the design skill's rules. A stock shadcn/ui theme is not a decision. A sketch or mockup from the user is the spec: build from it and compare your render beside it. When the whole product looks flat, fix the tokens and shared variants before the screen.
-2. **Study 3 to 5 shipped products** that solve the same screen, as images. Mobile: the Appllama MCP (`appllama-usage`, about 15 credits per screen). Web apps: `saasframe.io/categories/dashboard`. Web pages: `onepagelove.com`, `awwwards.com/websites`, `recent.design`. Write one line per reference: what makes it good and whether you take it. Take the pattern, never the brand, artwork, or text. Keep the best 2 or 3 screenshots, outside the repository, for step 7.
+2. **Study 3 to 5 shipped products** that solve the same screen, as images. Mobile: the Appllama MCP (about 15 credits per screen; on Expo, with `appllama-usage`). Web apps: `saasframe.io/categories/dashboard`. Web pages: `onepagelove.com`, `awwwards.com/websites`, `recent.design`. Write one line per reference: what makes it good and whether you take it. Take the pattern, never the brand, artwork, or text. Keep the best 2 or 3 screenshots, outside the repository, for step 7.
 3. **Set the direction with one design skill.** They contradict each other, so never stack a second one:
 
    | Surface | Skill |
