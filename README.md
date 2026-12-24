@@ -49,7 +49,7 @@ harness doctor
 
 `install` never deletes your data:
 - A file that differs from the harness is kept, unless you pass `--force`. With `--force` it is backed up first.
-- Settings are **merged**: other tools' hooks and your keys stay, permissions are combined, and the keys the harness sets (`model`, `statusLine`, `attribution`, `enabledPlugins`, its own hooks) take the harness's value. The previous file is backed up first.
+- Settings are **merged**: other tools' hooks and your keys stay, permissions are combined, and the keys the harness sets (`model`, `statusLine`, `attribution`, its own hooks) take the harness's value. The previous file is backed up first.
 - `harness undo` restores the last backup. Backups live in `~/.local/state/momotombo-harness/backups` (override with `HARNESS_BACKUP_DIR`), outside the checkout, because they hold copies of your own config.
 
 In Codex, approve the guard hook once with `/hooks`.
@@ -61,6 +61,8 @@ git -C ~/momotombo-harness pull
 harness install    # needed: it also removes the hooks that were retired from your settings
 harness doctor
 ```
+
+`install` also removes, with a backup, the global skills and plugins that the harness no longer installs for every project: `emil-design-eng` and `apple-design` (`animate` covers their motion work), and the Expo, Swift, and Kotlin ones, which are now [installed per project](#skills-from-other-authors). It only removes a skill that the skills CLI recorded from the harness's source, so your own copies stay. Run `harness init` once in each existing Expo, iOS, or Android project to get its skills back there, and commit the result.
 
 `install` never turns strict mode on. In each product repo, ask the agent to update `check:fast` from its kitchen: the old one ran the whole suite.
 
@@ -74,6 +76,21 @@ harness init                     # detects Laravel, PHP, React, Expo, Go, Rust, 
 Then fill in the Architecture section of `AGENTS.md`, trim the seeded `docs/`, ask the agent to set up the kitchen (lint, static analysis, and the check commands for your stack, from `skills/momotombo-mode/kitchens/`), and commit.
 
 With Laravel Boost (`boost.json`), Boost owns `AGENTS.md` and it is often gitignored. `init` then writes two guidelines: the docs map (`.ai/guidelines/docs-map.md`) and `.ai/guidelines/dependencies.md`, which lets agents install packages that meet the install criteria despite Boost's generic "no new dependencies without approval" line. Both are versioned, and Boost adds them to `AGENTS.md`. Run `php artisan boost:update` afterwards, and add new docs to that file by hand.
+
+## Skills from other authors
+
+They are installed by reference with a pinned skills CLI, for Claude Code and Codex, and never copied into this repository.
+
+- **On every machine** (`global/skill-packs.txt`, by `harness install`): what any project can use.
+- **Only in the projects that need them** (`project/skill-packs.txt`, by `harness init`), so a Laravel session doesn't load mobile skills:
+
+| Project | Skills | Claude plugins |
+|---|---|---|
+| Expo | `appllama-app-design-skill`, `appllama-usage` | `expo`, `skills@swmansion` |
+| Native iOS, or Swift in an Expo module (`modules/`) | `write-swift` | |
+| Java in an Android app or an Expo module | `kotlin-tooling-java-to-kotlin` | |
+
+The skills go in `.agents/skills` and `.claude/skills`, with their sources in `skills-lock.json`. The plugins are turned on in the project's `.claude/settings.json`; a plugin the project set to `false` stays off. Commit these files. When a teammate clones the project, `harness init` installs the plugins their machine lacks. Re-run it too when the project gains its first Swift or Java module.
 
 ## Daily workflow
 
@@ -159,9 +176,9 @@ global/AGENTS.md         → ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
 global/claude/           Claude agents, status line, settings (merged)
 global/codex/            Codex agents (generated), .rules, hooks (merged)
 global/hooks/            guard-bash.sh, format-on-edit.sh, quality-gate.sh, loop-stop.sh (both tools), stall-watch.sh (Claude)
-global/skill-packs.txt   skills from other authors (Matt Pocock, Emil Kowalski, taste-skill, Appllama, unslop, agent-browser, Kotlin), installed by `harness install`
+global/skill-packs.txt   skills from other authors (Matt Pocock, Emil Kowalski, taste-skill, unslop, agent-browser), installed by `harness install`
 skills/                  → ~/.claude/skills and ~/.agents/skills
-project/                 what `harness init` copies: docs/ seeds and stacks/ lint configs
+project/                 what `harness init` adds: docs/ seeds, stacks/ lint configs, skill-packs.txt (skills per stack), claude/ (Expo plugins)
 bin/harness              the CLI (bash + jq)
 tests/                   Bats suites; CI runs them on macOS
 tests/evals/             before/after evals of the harness on a real product repo (by hand; costs tokens)
