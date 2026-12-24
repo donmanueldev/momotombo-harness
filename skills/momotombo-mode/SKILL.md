@@ -15,7 +15,7 @@ Say the goal and the smallest change that meets it in one line, pick the playboo
 | File | When |
 |---|---|
 | `playbooks/big-feature.md` | Three or more slices, a new data model, a migration, or a plan with phases |
-| `playbooks/ui.md` | A new screen, a redesign, or a screen the user calls generic or flat |
+| `playbooks/ui.md` | The screens of a big feature, or any screen when the user asks for this mode |
 | `playbooks/autonomous-run.md` | "Run until done", "I'm going to bed", `/goal` |
 | `playbooks/parallel.md` | Independent tasks on disjoint files; lead mode for audits and large refactors |
 | `playbooks/integrate.md` | The user asks for a PR or a merge |
@@ -25,7 +25,7 @@ Say the goal and the smallest change that meets it in one line, pick the playboo
 | `principles/quality.md` | Before writing tests, debugging, or when a check fails |
 | `principles/use-the-ecosystem.md` | Before writing a helper or control, or adding a package. Options by stack: `catalog.md` |
 
-Kitchens hold each stack's lint, analysis, and check commands. Read only the one you are setting up: `kitchens/laravel.md`, `kitchens/php.md`, `kitchens/react.md`, `kitchens/expo.md`, `kitchens/go.md`, `kitchens/rust.md`, `kitchens/android.md`, `kitchens/ios.md`.
+Kitchens hold each stack's lint, analysis, and check commands. Read Setup only when setting up the project; while coding, read just the sections after Setup in the kitchen of the stack you touch: `kitchens/laravel.md`, `kitchens/php.md`, `kitchens/react.md`, `kitchens/expo.md`, `kitchens/go.md`, `kitchens/rust.md`, `kitchens/android.md`, `kitchens/ios.md`.
 
 ## Always
 

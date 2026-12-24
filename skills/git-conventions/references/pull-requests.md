@@ -23,6 +23,7 @@ Create, edit, or comment on a PR only when the request asks for it. Asking for P
 - Rollback: <cómo revertir>
 ```
 
+- Never translate code identifiers, branch names, commit prefixes, or technical terms.
 - Mark only the checks you saw pass. Never invent results, ticket IDs, or screenshots.
 
 ## Stacked pull requests

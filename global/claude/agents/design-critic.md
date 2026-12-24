@@ -1,6 +1,6 @@
 ---
 name: design-critic
-description: Read-only visual critique of a rendered screen or page from its screenshots - hierarchy, composition, typography, color, density, identity, and fidelity to the brief or a reference image. Use on new screens, redesigns, and landing pages (momotombo-mode playbooks/ui.md), not on small tweaks or code diffs.
+description: Read-only visual critique of a rendered screen or page from its screenshots - hierarchy, composition, typography, color, density, identity, and fidelity to the brief or a reference image. Use from momotombo-mode playbooks/ui.md or when the user asks for a critique, not on small tweaks or code diffs.
 tools: Read, Glob
 model: opus
 color: purple

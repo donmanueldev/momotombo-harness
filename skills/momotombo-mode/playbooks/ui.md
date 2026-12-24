@@ -1,6 +1,6 @@
 # UI
 
-A new screen or page, a redesign, or a layout change, or when the user says it looks bad or generic. For a tweak (copy, a color, one control), match the screen around it and take one screenshot; none of this applies.
+The screens of a big feature, or any screen or redesign when the user asks for this mode. A single screen asked for on its own uses one design skill and a screenshot, without this playbook.
 
 **Outcome:** a screen with a visual direction chosen for this product, that answers its user's question at a glance, handles every state, and is proven on the real surface.
 
@@ -28,7 +28,7 @@ These win over a design skill that prefers flat surfaces. A purple-to-blue wash,
    Write down who uses the screen, the one question it answers first, what is biggest because of that, and the one element only this product would have. Without a `DESIGN.md`, write a short one (palette with roles, type scale, spacing, radius, elevation levels) and put its values in the tokens. Git-ignore `.taste-skill/`.
 4. **Compose the behavior, design the look.** Controls come from the design system (`npx shadcn@latest add <component>`; `@expo/ui` on Expo) and are restyled through tokens and variants. Never hand-write a dialog, select, combobox, date picker, toast, or table, and never use one-off values.
 5. **Cover every state**: loading, empty (what to do next), error (how to recover), success, a submit that blocks double sends and keeps the input on error. Labels, visible focus, a keyboard path, 4.5:1 contrast, 44pt targets on mobile, reduced motion. Then break it with worst-case data (`break-ui`).
-6. **Look and fix.** Render it with realistic data and open the screenshots at 375, 768, and 1280px (phone and tablet on mobile), in light and dark when the product has both. Web: `agent-browser`, plus the design skill's `inspect.mjs` on pages without a login (`--allow shadow,heavy-shadow,gradient,button-fx` for the ones chosen on purpose). Mobile: a local simulator with argent. Fix what looks worst first.
+6. **Look and fix.** Render it with realistic data and open the screenshots at 375, 768, and 1280px (phone and tablet on mobile), in light and dark when the product has both. Web: `agent-browser`, plus the design skill's `inspect.mjs` on pages without a login (`--allow shadow,heavy-shadow,gradient,button-fx` for the ones chosen on purpose; `lint.mjs` has no such flag, so ignore those findings there). Mobile: a local simulator with argent. Fix what looks worst first.
 7. **Fresh eyes.** Give `design-critic` the screenshots, the lines from step 3, `DESIGN.md`, and the references, not your reasoning. Fix the findings that hold. A second round only if the first found a **Must fix**.
 
 **Reply:** the final screenshots (phone and desktop), the direction in a sentence, what the critic found and you fixed, and what is still weak. When the user corrects the look, write the rule in `DESIGN.md` in the same turn.

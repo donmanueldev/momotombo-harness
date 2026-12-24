@@ -27,7 +27,7 @@ Would this survive real users, real data, and an attacker? Run it only from `pla
 - Keyboard path, visible focus, labels, contrast; no console errors during the flow.
 
 **DevOps**
-- New environment variables in `.env.example`, read only through `config/` in Laravel.
+- New environment variables in `.env.example`, read only through `config/` in Laravel. A new external service (queue, bucket) is in `AGENTS.md`, with how to run it locally.
 - The app boots from a clean checkout with the documented commands, and CI runs the full check.
 
 **Other stacks**: the same lenses, plus:
@@ -35,6 +35,6 @@ Would this survive real users, real data, and an attacker? Run it only from `pla
 - Rust: no `unsafe` without a stated invariant and a test; `sqlx` checked queries; secrets wrapped with `secrecy`.
 - Android: no exported component without a permission, cleartext off, secrets in the Keystore, R8 on in release.
 - iOS: App Transport Security on, secrets in the Keychain, personal data logged only with `privacy: .private`.
-- Expo: no secrets in `EXPO_PUBLIC_*`, tokens in `expo-secure-store`, deep link parameters validated.
+- Expo: no secrets in `EXPO_PUBLIC_*`, tokens in `expo-secure-store`, deep link parameters validated, update code signing on for over-the-air updates.
 
 **Reply:** one line per lens with its evidence, what you fixed, and what is open and why (a production secret, a paid service, a design decision).

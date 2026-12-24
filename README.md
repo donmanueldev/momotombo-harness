@@ -18,7 +18,7 @@ Most AI slop has six causes. The harness answers each one:
 | Big changes nobody can review | For a large feature, the agent posts the data shape, contracts, and phases before building, and stops only for what crosses the approval boundary |
 | The same mistake comes back | A correction becomes a lint rule, test, or script; otherwise a versioned rule (Laravel Boost `record-rule`, or `codely-doc-create` outside Laravel) |
 | "Done" without proof | Agents verify what they changed and report exactly what ran |
-| Generic, flat screens | Real references studied first, a visual direction before code, one design skill per surface, a bar for depth and identity, and a fresh critic that sees only the screenshots (`playbooks/ui.md`) |
+| Generic, flat screens | One design skill per surface and a look at the screenshot. For a big feature or when you ask for `momotombo-mode`: real references first, a bar for depth and identity, and a fresh critic that sees only the screenshots (`playbooks/ui.md`) |
 | Generic, unsafe code | Principles for code, tests, architecture, and security, stack conventions, and reviews when you integrate |
 
 ## Two layers
