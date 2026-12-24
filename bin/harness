@@ -6,20 +6,12 @@ set -euo pipefail
 HARNESS_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 # Backups hold copies of your own config, so they live outside the checkout.
 BACKUP_DIR="${HARNESS_BACKUP_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/momotombo-harness/backups}"
-# Where versions before 2026-11 saved them; undo still restores from there.
-LEGACY_BACKUP_DIR="$HARNESS_DIR/.backup"
 CLAUDE_HOME="$HOME/.claude"
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 AGENTS_HOME="$HOME/.agents"
-# Old checkout paths whose dangling links install may prune (space-separated). Empty by default.
-LEGACY_DIRS="${HARNESS_LEGACY_DIRS:-}"
 # Hooks that older versions wired into settings.json and hooks.json. The harness ships none now:
 # install only removes these entries, and doctor flags any that is left.
 RETIRED_HOOKS=(guard-bash.sh read-guard.sh format-on-edit.sh comment-guard.sh stall-watch.sh loop-stop.sh quality-gate.sh)
-# Skills and plugins that older versions installed for every project. They may be in use, so
-# install and doctor only print the command that removes them.
-RETIRED_SKILLS=(emil-design-eng apple-design write-swift kotlin-tooling-java-to-kotlin appllama-app-design-skill appllama-usage)
-RETIRED_PLUGINS=(expo@claude-plugins-official skills@swmansion)
 # The agent commits, pushes, or opens a PR in the repositories under this folder only when the user
 # asks (global/AGENTS.md says so too). `harness hold` backs that with local permission rules.
 HELD_ROOT="$HOME/BN"
@@ -184,9 +176,9 @@ mappings() {
     return 0
 }
 
-# Dangling links in managed folders that point into this harness or a legacy checkout.
+# Dangling links in managed folders that point into this harness.
 stale_links() {
-    local dir link target prefix managed
+    local dir link managed
     managed=$(mappings | cut -f2)
     for dir in "$CLAUDE_HOME/skills" "$CLAUDE_HOME/agents" "$CLAUDE_HOME/rules" "$CLAUDE_HOME/hooks" \
                "$AGENTS_HOME/skills" "$CODEX_HOME/skills" "$CODEX_HOME/agents" "$CODEX_HOME/rules" "$CODEX_HOME/hooks"; do
@@ -194,10 +186,7 @@ stale_links() {
         for link in "$dir"/* "$dir"/.[!.]*; do
             [ -L "$link" ] && [ ! -e "$link" ] || continue
             grep -qxF "$link" <<<"$managed" && continue
-            target=$(readlink "$link")
-            for prefix in "$HARNESS_DIR" $LEGACY_DIRS; do
-                [[ "$target" == "$prefix"/* ]] && { echo "$link"; break; }
-            done
+            ! is_ours "$link" || echo "$link"
         done
     done
     return 0
@@ -298,21 +287,6 @@ install_skill_packs() {
     done < <(pack_gaps)
 }
 
-report_retired() {
-    local name old=()
-    for name in "${RETIRED_SKILLS[@]}"; do
-        if [ -f "$AGENTS_HOME/skills/$name/SKILL.md" ] || [ -f "$CLAUDE_HOME/skills/$name/SKILL.md" ]; then old+=("$name"); fi
-    done
-    if [ ${#old[@]} -gt 0 ]; then
-        warn "no longer global: ${old[*]}. Run 'harness init' in your Expo and iOS projects, then: npx skills@1.8.1 remove -g ${old[*]} -y"
-    fi
-    for name in "${RETIRED_PLUGINS[@]}"; do
-        if jq -e --arg p "$name" '.enabledPlugins[$p] == true' "$CLAUDE_HOME/settings.json" >/dev/null 2>&1; then
-            warn "no longer global: plugin $name. Run 'harness init' in your Expo projects, then: claude plugin disable $name --scope user"
-        fi
-    done
-}
-
 # ----------------------------------------------------------------- commands
 
 cmd_install() {
@@ -342,7 +316,6 @@ cmd_install() {
         [ -n "$link" ] || continue
         if $DRY_RUN; then dry "would remove broken link $(pretty "$link")"; else rm "$link"; ok "removed broken link $(pretty "$link")"; fi
     done < <(stale_links)
-    report_retired
     report_held || true
 
     $DRY_RUN || report_backup
@@ -470,7 +443,7 @@ cmd_status() {
         fail "$(pretty "$dest"): $state"; problems=$((problems + 1))
     done < <(mappings)
     while read -r link; do
-        [ -n "$link" ] && { fail "$(pretty "$link"): broken link from an old checkout"; problems=$((problems + 1)); }
+        [ -n "$link" ] && { fail "$(pretty "$link"): broken link to a file this checkout no longer has"; problems=$((problems + 1)); }
     done < <(stale_links)
     [ "$problems" -eq 0 ] && ok "$linked links installed" || echo "$linked links installed, $problems need attention (run: harness install)"
     [ "$problems" -eq 0 ]
@@ -516,22 +489,16 @@ cmd_doctor() {
     while IFS=$'\t' read -r repo missing; do
         if [ -n "${missing// /}" ]; then warn "skills from $repo missing: $missing(run: harness install)"; else ok "skills from $repo"; fi
     done < <(pack_gaps)
-    report_retired
     report_held || status=1
     codex_installed || skip "Codex not installed; its links are skipped"
     return $status
 }
 
 cmd_undo() {
-    local latest dir
-    latest=""
-    for dir in "$BACKUP_DIR" "$LEGACY_BACKUP_DIR"; do
-        [ -d "$dir" ] || continue
-        latest=$(find "$dir" -mindepth 2 -maxdepth 2 -name manifest.json ! -path '*.restored/*' 2>/dev/null |
-            sed 's|/manifest\.json$||' | LC_ALL=C sort | tail -n 1 || true)
-        [ -n "$latest" ] && break
-    done
-    [ -n "$latest" ] || die "no backup to restore in $(pretty "$BACKUP_DIR") or $(pretty "$LEGACY_BACKUP_DIR")"
+    local latest=""
+    [ ! -d "$BACKUP_DIR" ] || latest=$(find "$BACKUP_DIR" -mindepth 2 -maxdepth 2 -name manifest.json ! -path '*.restored/*' 2>/dev/null |
+        sed 's|/manifest\.json$||' | LC_ALL=C sort | tail -n 1 || true)
+    [ -n "$latest" ] || die "no backup to restore in $(pretty "$BACKUP_DIR")"
     echo "${BOLD}Restore $(basename "$latest")${RESET} ($(jq -r .operation "$latest/manifest.json"), $(jq -r .timestamp "$latest/manifest.json"))"
     local items=() item
     while IFS= read -r item; do items+=("$item"); done < <(jq -r '.items[]' "$latest/manifest.json")
@@ -569,7 +536,6 @@ cmd_undo() {
 # ----------------------------------------------------------------- project layer
 
 CODELY_SKILLS=(create-rule)
-OLD_CODELY_SKILL=codely-doc-create  # its upstream predecessor: projects that have it keep it
 STACKS=""
 NO_CODELY=false
 INIT_DIR=""
@@ -729,8 +695,6 @@ render_agents_md() {
 EOF
     if [ -f "$dir/boost.json" ]; then
         echo "- When you are corrected on a convention, record it with Laravel Boost's \`record-rule\` tool (\`.ai/rules/\`)."
-    elif [ -f "$dir/.agents/skills/$OLD_CODELY_SKILL/SKILL.md" ]; then
-        echo "- When you are corrected on a convention, run \`$OLD_CODELY_SKILL\` so it becomes a doc in \`docs/\`. Leave out Codely's mascot sign-off and course links from docs and replies."
     else
         echo "- When you are corrected on a convention, run \`create-rule\` so it becomes a lint rule or test with a short doc in \`docs/\`, or only the doc when no rule can check it."
     fi
@@ -1117,7 +1081,6 @@ cmd_init() {
     # With Boost, its record-rule tool records conventions instead.
     local missing=false skill
     for skill in "${CODELY_SKILLS[@]}"; do [ -f "$dir/.agents/skills/$skill/SKILL.md" ] || missing=true; done
-    [ ! -f "$dir/.agents/skills/$OLD_CODELY_SKILL/SKILL.md" ] || missing=false
     if $NO_CODELY || ! $missing || [ -f "$dir/boost.json" ]; then
         :
     elif ! command -v npx >/dev/null; then

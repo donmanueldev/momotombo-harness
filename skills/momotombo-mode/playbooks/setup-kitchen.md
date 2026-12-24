@@ -8,7 +8,7 @@ The kitchen is what rejects bad code before a person sees it: linter, formatter,
 2. Wire two commands and name both in the project's `AGENTS.md`:
    - `check`: everything, whole suite included. It runs once, before the PR.
    - `check:fast`: only the analysis and tests related to what changed, through the tool's own option (`--dirty`, `--changed`, `--onlyChanged`, a result cache). It runs many times a day, so it never runs the whole suite. If a project's `check:fast` still does, replace it with the one in its kitchen.
-3. For a correction the user made twice, encode it (`principles/quality.md`): enable the lint rule that catches it, add a test or a type, or write a small script. Only when none can, record it in text: Boost's `record-rule` in a Laravel project with Boost, otherwise a `docs/` page with `create-rule` (`codely-doc-create` in projects set up earlier).
+3. For a correction the user made twice, encode it (`principles/quality.md`): enable the lint rule that catches it, add a test or a type, or write a small script. Only when none can, record it in text: Boost's `record-rule` in a Laravel project with Boost, otherwise a `docs/` page with `create-rule`.
 4. Install what the kitchen needs under `principles/use-the-ecosystem.md`, through the lockfile.
 5. Run the full check. Fix what it finds, or, for a large legacy backlog, ask the user before setting a baseline the tool supports, so new code is held to the rule (`principles/quality.md`).
 

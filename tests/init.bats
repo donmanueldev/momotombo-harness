@@ -159,16 +159,6 @@ laravel_app() {
     ! grep -qi 'openspec' "$APP/AGENTS.md" || return 1
 }
 
-@test "a project with codely-doc-create keeps it and gets no second Codely skill" {
-    mkdir -p "$APP/.agents/skills/codely-doc-create"
-    echo "old" > "$APP/.agents/skills/codely-doc-create/SKILL.md"
-    run init
-    [[ "$status" -eq 0 ]] || return 1
-    ! grep -q 'CodelyTV' "$STUB_LOG" 2>/dev/null || return 1
-    [[ "$(cat "$APP/.agents/skills/codely-doc-create/SKILL.md")" == "old" ]] || return 1
-    grep -q 'run `codely-doc-create`' "$APP/AGENTS.md" || return 1
-}
-
 @test "a Codely skill missing upstream is told apart from a network failure" {
     printf '#!/bin/sh\necho "x  [SKILLS_NO_MATCHING_SKILLS] No matching skills found for: create-rule"\nexit 1\n' > "$STUBS/npx"
     run init

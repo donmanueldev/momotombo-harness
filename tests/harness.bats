@@ -7,7 +7,6 @@ setup() {
     export HOME="$TEST_TMP/home"
     unset XDG_STATE_HOME HARNESS_BACKUP_DIR # keep backups inside the fake HOME
     export CODEX_HOME="$HOME/.codex"
-    export HARNESS_LEGACY_DIRS="$TEST_TMP/old-checkout"
     REPO="$TEST_TMP/harness"
     mkdir -p "$HOME" "$CODEX_HOME" "$REPO/bin" "$REPO/skills/demo" "$REPO/global/claude/agents" "$REPO/global/codex/agents" \
              "$REPO/global/claude/rules" "$REPO/global/codex/rules"
@@ -167,10 +166,10 @@ snapshot() {
     grep -q '{not json' "$HOME/.claude/settings.json"
 }
 
-@test "install prunes broken links from this harness and from legacy checkouts only" {
+@test "install prunes broken links from this harness only" {
     mkdir -p "$HOME/.claude/skills" "$HOME/.codex/agents"
     ln -s "$REPO/skills/removed-skill" "$HOME/.claude/skills/removed-skill"
-    ln -s "$HARNESS_LEGACY_DIRS/.codex/agents/old.toml" "$HOME/.codex/agents/old.toml"
+    ln -s "$REPO/global/codex/agents/old.toml" "$HOME/.codex/agents/old.toml"
     ln -s "/somewhere/else/x" "$HOME/.claude/skills/foreign"
 
     run harness install
@@ -452,15 +451,13 @@ snapshot() {
     [[ -f "$REPO/global/claude/agents/git-ops.md" && ! -L "$REPO/global/claude/agents/git-ops.md" ]] || return 1
 }
 
-@test "install keeps backups outside the checkout, and undo still restores an old in-checkout backup" {
+@test "install keeps backups outside the checkout, and undo restores them" {
     mkdir -p "$HOME/.claude"
     echo "mine" > "$HOME/.claude/CLAUDE.md"
     harness install --force
-    [[ ! -e "$REPO/.backup" ]] || return 1
+    [[ -z "$(find "$REPO" -name manifest.json)" ]] || return 1
     [[ -f "$(ls -d "$HOME/.local/state/momotombo-harness/backups"/*)/manifest.json" ]] || return 1
 
-    mkdir -p "$REPO/.backup"
-    mv "$HOME/.local/state/momotombo-harness/backups"/* "$REPO/.backup/"
     run harness undo --yes
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
     grep -qx "mine" "$HOME/.claude/CLAUDE.md" || return 1
@@ -484,19 +481,6 @@ snapshot() {
     printf -- '---\nname: demo\ndescription: Demo skill\nlicense: MIT\nmetadata:\n  author: x\n  version: "1.2.0"\n---\nBody\n' > "$REPO/skills/demo/SKILL.md"
     run harness validate
     [[ "$output" != *"skills/demo"* ]] || { echo "$output"; return 1; }
-}
-
-@test "undo restores a legacy in-checkout backup when the new backup folder was never created" {
-    mkdir -p "$HOME/.claude"
-    echo "mine" > "$HOME/.claude/CLAUDE.md"
-    harness install --force
-    mkdir -p "$REPO/.backup"
-    mv "$HOME/.local/state/momotombo-harness/backups"/* "$REPO/.backup/"
-    rm -rf "$HOME/.local/state"
-
-    run harness undo --yes
-    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
-    grep -qx "mine" "$HOME/.claude/CLAUDE.md" || return 1
 }
 
 @test "undo explains when there is no backup anywhere" {
@@ -578,23 +562,6 @@ snapshot() {
     rm -r "$HOME/.agents/skills/beta"
     PATH="$TEST_TMP/bin:$PATH" run harness install
     grep -q -- "--skill beta" "$TEST_TMP/npx-calls" && ! grep -q -- "--skill alpha" "$TEST_TMP/npx-calls" || return 1
-}
-
-@test "install names the skills and plugins that stopped being global and leaves them in place" {
-    harness install
-    run harness doctor
-    [[ "$output" != *"no longer global"* ]] || { echo "$output"; return 1; }
-
-    mkdir -p "$HOME/.agents/skills/write-swift"
-    echo x > "$HOME/.agents/skills/write-swift/SKILL.md"
-    jq '.enabledPlugins = {"expo@claude-plugins-official": true, "mine@me": true}' "$HOME/.claude/settings.json" > "$TEST_TMP/s.json"
-    cp "$TEST_TMP/s.json" "$HOME/.claude/settings.json"
-    for command in install doctor; do
-        run harness "$command"
-        [[ "$output" == *"harness init' in your Expo and iOS projects, then: npx skills@1.8.1 remove -g write-swift -y"* && "$output" == *"claude plugin disable expo@claude-plugins-official --scope user"* && "$output" != *"mine@me"* ]] || { echo "$output"; return 1; }
-    done
-    [[ -f "$HOME/.agents/skills/write-swift/SKILL.md" ]] || return 1
-    jq -e '.enabledPlugins | length == 2' "$HOME/.claude/settings.json" >/dev/null || return 1
 }
 
 @test "check --fast --list picks the suites that cover the changed files" {

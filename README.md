@@ -59,8 +59,6 @@ harness install    # needed: it also takes the retired hooks out of your setting
 harness doctor
 ```
 
-Skills and plugins for one stack are no longer global: `install` prints the commands that remove or turn them off on the machine. First run `harness init` in each Expo or iOS project, which adds them there. Two cases need the command in their kitchen: converting Java to Kotlin (`kitchens/android.md`) and Swift modules in an Expo app (`kitchens/ios.md`).
-
 ## Start a product
 
 ```bash
@@ -123,7 +121,7 @@ By default the agent works directly: it makes the change, runs the checks relate
 - **Repositories held back**: `global/AGENTS.md` names the ones where the agent never commits, pushes, or opens a PR unless you ask. Today it is `~/BN`. `harness hold` lists every repository there and changes nothing; `harness hold --apply` adds permission `ask` rules to each one's `.claude/settings.local.json`, which stays out of git, and `--remove` takes them out. Run it before relying on the new flow; `doctor` fails while one is missing. These rules are Claude's: in Codex only the instructions hold it back.
 - **The answer** starts with "Terminado" or "Falta X", then what happened and what you have to do, in plain words. Technical details go last.
 - **Processes**: the agent reuses open simulators and closes only what it started.
-- **When you correct the agent**, it tries to turn the correction into a lint rule, test, or script first, then a doc. `/create-rule` does both (projects set up earlier keep `/codely-doc-create`, which only writes the doc).
+- **When you correct the agent**, it tries to turn the correction into a lint rule, test, or script first, then a doc. `/create-rule` does both.
 
 ### Checks
 
