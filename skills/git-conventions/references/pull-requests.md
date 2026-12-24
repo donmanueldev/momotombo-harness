@@ -4,7 +4,7 @@ Push the branch and open or update its PR once the work is verified, without ask
 
 - **Target**: `develop` when it exists, otherwise the default branch. `release/*` and `hotfix/*` go to `main`.
 - **Title in English**, in the format of a commit subject, even when the conversation is in Spanish. If it needs "and", propose splitting the PR. Back-merges use `chore: merge main into develop`; releases use `release: vX.Y.Z`.
-- Push with `git push -u origin <branch>` first, never force.
+- Push with `git push -u origin <branch>`, the first time and every time after (the form the permission rules let through), never force.
 - **Body in Spanish**, passed with `--body-file <file>` from outside the repository. Drop the sections with no content:
 
 ```md

@@ -25,7 +25,7 @@ RETIRED_PLUGINS=(expo@claude-plugins-official skills@swmansion)
 HELD_ROOT="$HOME/BN"
 
 DRY_RUN=false
-APPLY=false
+HOLD=list
 FORCE=false
 ASSUME_YES=false
 backup_path=""
@@ -349,12 +349,24 @@ cmd_install() {
     echo "Done. Run 'harness doctor' to check the setup."
 }
 
-# The held folder itself (a session can start there) and every repository or worktree in it.
+# Where a session can start under HELD_ROOT: the folder itself, every repository or worktree in it
+# (also behind a linked subfolder), and the plain folders that lead to one.
 held_dirs() {
+    local root link path
     [ -d "$HELD_ROOT" ] || return 0
-    echo "$HELD_ROOT"
-    find "$HELD_ROOT" -mindepth 1 -maxdepth 5 \( -name node_modules -o -name Pods -o -name vendor \) -prune -o -name .git -print -prune 2>/dev/null |
-        sed 's|/\.git$||' | grep -vxF "$HELD_ROOT" | LC_ALL=C sort
+    {
+        echo "$HELD_ROOT"
+        {
+            echo "$HELD_ROOT"
+            for link in "$HELD_ROOT"/*; do [ ! -L "$link" ] || [ ! -d "$link" ] || echo "$link"; done
+        } | while IFS= read -r root; do
+            find -H "$root" \( -name node_modules -o -name Pods -o -name vendor \) -prune -o -name .git -print -prune 2>/dev/null
+        done | sed 's|/\.git$||' | while IFS= read -r path; do
+            echo "$path"
+            # Inside another repository (a submodule), the folders above belong to that repository.
+            while path=$(dirname "$path"); [ "${#path}" -gt "${#HELD_ROOT}" ] && [ ! -e "$path/.git" ]; do echo "$path"; done
+        done
+    } | LC_ALL=C sort -u
 }
 
 held_ready() {
@@ -367,17 +379,45 @@ held_gaps() {
     held_dirs | while IFS= read -r dir; do held_ready "$dir" || echo "$dir"; done
 }
 
+# Adds (+) or removes (-) exactly the rules in held-settings.json; the rest of the file stays.
+# Not a backup for `undo`, which restores the last install: `hold --remove` is the way back.
+held_write() {
+    local op="$1" file="$2" merged
+    if [ -L "$file" ]; then warn "$(pretty "$file") is a symlink; left unchanged"; return 1; fi
+    if ! merged=$({ if [ -s "$file" ]; then cat "$file"; else echo '{}'; fi; } | jq -s --arg op "$op" --slurpfile held "$HARNESS_DIR/project/held-settings.json" '
+        if length == 1 and (.[0] | type) == "object" then .[0] else error("not an object") end
+        | $held[0].permissions.ask as $rules
+        | .permissions.ask = (((.permissions.ask // []) - $rules) + (if $op == "+" then $rules else [] end))
+        | if .permissions.ask == [] then del(.permissions.ask) else . end
+        | if .permissions == {} then del(.permissions) else . end' 2>/dev/null); then
+        warn "$(pretty "$file") is not a valid JSON object; left unchanged"; return 1
+    fi
+    if [ "$merged" = "{}" ]; then rm -f "$file"; return 0; fi
+    mkdir -p "$(dirname "$file")"
+    printf '%s\n' "$merged" > "$file"
+}
+
 cmd_hold() {
     local dir local_file=.claude/settings.local.json exclude total=0 gaps=0
     command -v jq >/dev/null || die "jq is required (brew install jq)"
     [ -d "$HELD_ROOT" ] || { skip "no $(pretty "$HELD_ROOT") on this machine"; return 0; }
+    if [ "$HOLD" = remove ]; then
+        while IFS= read -r dir; do
+            [ -f "$dir/$local_file" ] || continue
+            if $DRY_RUN; then dry "would remove the ask rules from $(pretty "$dir")"; continue; fi
+            if held_write - "$dir/$local_file"; then ok "$(pretty "$dir"): ask rules removed"; else gaps=1; fi
+        done < <(held_dirs)
+        return "$gaps"
+    fi
     echo "Where the agent must ask before a commit, a push, or a PR:"
     while IFS= read -r dir; do
         total=$((total + 1))
         if held_ready "$dir"; then ok "$(pretty "$dir")"; continue; fi
-        if ! $APPLY || $DRY_RUN; then gaps=$((gaps + 1)); skip "$(pretty "$dir"): no ask rules yet"; continue; fi
+        if [ "$HOLD" != apply ] || $DRY_RUN; then gaps=$((gaps + 1)); skip "$(pretty "$dir"): no ask rules yet"; continue; fi
         if git -C "$dir" ls-files --error-unmatch "$local_file" >/dev/null 2>&1; then
-            gaps=$((gaps + 1)); warn "$(pretty "$dir"): $local_file is versioned there; left unchanged"; continue
+            gaps=$((gaps + 1))
+            warn "$(pretty "$dir"): $local_file is versioned there; left unchanged. Until that repository stops versioning it, only the instructions hold commits back"
+            continue
         fi
         # The rules stay on this machine: exclude the file in the clone, never in its .gitignore.
         if git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 && ! git -C "$dir" check-ignore -q "$local_file"; then
@@ -386,13 +426,11 @@ cmd_hold() {
             mkdir -p "$(dirname "$exclude")"
             printf '\n%s\n' "$local_file" >> "$exclude"
         fi
-        merge_json "$HARNESS_DIR/project/held-settings.json" "$dir/$local_file"
-        held_ready "$dir" || gaps=$((gaps + 1))
+        if held_write + "$dir/$local_file"; then ok "$(pretty "$dir") (ask rules added)"; else gaps=$((gaps + 1)); fi
     done < <(held_dirs)
-    report_backup
     echo ""
     if [ "$gaps" -eq 0 ]; then echo "$total of $total ask first."
-    elif $APPLY && ! $DRY_RUN; then echo "$gaps of $total still have no ask rules."; return 1
+    elif [ "$HOLD" = apply ] && ! $DRY_RUN; then echo "$gaps of $total still have no ask rules."; return 1
     else echo "$gaps of $total have no ask rules. Check the list, then run: harness hold --apply"
     fi
 }
@@ -968,7 +1006,7 @@ check_suites() {
         case "$path" in
             tests/*.bats) echo "$path" ;;
             tests/evals/*) echo tests/evals.bats ;;
-            global/claude/*|global/skill-packs.txt) echo tests/harness.bats ;;
+            global/claude/*|global/skill-packs.txt|global/AGENTS.md|skills/*) echo tests/harness.bats ;;
             global/codex/*) echo tests/codex.bats ;;
             bin/harness) printf '%s\n' tests/harness.bats tests/init.bats ;;
             project/held-settings.json) echo tests/harness.bats ;;
@@ -1133,8 +1171,8 @@ Global layer (this machine):
   harness status                          Show what is installed, missing, or broken
   harness doctor                          Check tools, links, and settings
   harness undo [--dry-run] [--yes]        Restore the files replaced by the last install
-  harness hold [--apply]                  List the repositories in ~/BN, where the agent must ask before
-                                          a commit, push, or PR (--apply: add the local ask rules)
+  harness hold [--apply|--remove]         List the repositories in ~/BN, where the agent must ask before
+                                          a commit, push, or PR (--apply, --remove: the local ask rules)
 
 Project layer (a product repository):
   harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-codely] [--dry-run]
@@ -1167,7 +1205,7 @@ main() {
             --stack) [ $# -ge 2 ] || die "--stack needs a value (laravel, php, react, expo, go, rust, android, ios)"; STACKS="$2"; shift ;;
             --stack=*) STACKS="${1#--stack=}" ;;
             --no-codely) NO_CODELY=true ;;
-            --apply) [ "$command" = hold ] || die "--apply only goes with hold (see: harness help)"; APPLY=true ;;
+            --apply|--remove) [ "$command" = hold ] || die "$1 only goes with hold (see: harness help)"; HOLD="${1#--}" ;;
             -*) die "unknown option: $1 (see: harness help)" ;;
             *) [ "$command" = init ] && [ -z "$INIT_DIR" ] || die "unexpected argument: $1 (see: harness help)"; INIT_DIR="$1" ;;
         esac

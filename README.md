@@ -85,7 +85,7 @@ By default the agent works directly: it makes the change, runs the checks relate
 - **Big features, migrations, autonomous work**: these use the `momotombo-mode` skill, and so does anything when you call it (`/momotombo-mode <task>`). The agent posts the data shape, contracts, and phases in a few lines and builds each phase on its own stacked branch.
 - **Run until done**: `/goal <condition>` as a message of its own, with a command that proves the goal and a limit ("... or stop after 20 turns").
 - **Commit, push, and PR**: the agent does them once the work is verified: the full check runs once, `reviewer` reads the diff once when it is large (again only if something was blocking), and a feature gets the `production-ready` pass. You merge. `/commit` and `/open-pr` are shortcuts for work that is already done.
-- **Repositories held back**: `global/AGENTS.md` names the ones where the agent never commits, pushes, or opens a PR unless you ask. Today it is `~/BN`. `harness hold` lists every repository there and changes nothing; `harness hold --apply` adds permission `ask` rules to each one's `.claude/settings.local.json`, which stays out of git. Run it before relying on the new flow; `doctor` fails while one is missing.
+- **Repositories held back**: `global/AGENTS.md` names the ones where the agent never commits, pushes, or opens a PR unless you ask. Today it is `~/BN`. `harness hold` lists every repository there and changes nothing; `harness hold --apply` adds permission `ask` rules to each one's `.claude/settings.local.json`, which stays out of git, and `--remove` takes them out. Run it before relying on the new flow; `doctor` fails while one is missing. These rules are Claude's: in Codex only the instructions hold it back.
 - **The answer** starts with "Terminado" or "Falta X", then what happened and what you have to do, in plain words. Technical details go last.
 - **Processes**: the agent reuses open simulators and closes only what it started.
 - **When you correct the agent**, it tries to turn the correction into a lint rule, test, or script first, then a doc. `/create-rule` does both (projects set up earlier keep `/codely-doc-create`, which only writes the doc).
@@ -113,7 +113,7 @@ Both tools pick agents from their descriptions, and the playbooks name the ones 
 
 The harness installs no hooks. The ones it had (command guard, secret-read guard, format on edit, comment guard, stall watcher, loop, quality gate) blocked harmless commands and sent finished work back, so `install` takes them out of an existing setup and `doctor` flags any that is left. Hooks from other tools stay. What protects the machine now:
 
-- **Claude permission rules** (`global/claude/settings.json`): let commits, pushes of a work branch, and `gh pr create` go without a prompt; ask before `gh pr merge` and a push to `main`; and deny force-push, `reset --hard`, and the Read tool on `.env` files (`.env`, `.env.local`, `.env.production`, `.env.staging`, …), `~/.ssh`, and AWS credentials.
+- **Claude permission rules** (`global/claude/settings.json`): let commits, pushes of a work branch, and `gh pr create` go without a prompt; ask before `gh pr merge` and a push to `main`, `master`, or `develop`; and deny force-push, `reset --hard`, and the Read tool on `.env` files (`.env`, `.env.local`, `.env.production`, `.env.staging`, …), `~/.ssh`, and AWS credentials.
 - **Codex `.rules`** forbid force-push, pushes to `main`, `reset --hard`, `git clean` on the whole tree, forced checkouts, and `--no-verify`.
 - **Instructions** cover the rest: a permission rule matches the text of a command, so it is a safety net, not a sandbox.
 
@@ -126,7 +126,7 @@ harness install [--dry-run] [--force]   link and merge the global layer
 harness status                          what is installed, missing, or broken
 harness doctor                          tools, links, and settings
 harness undo [--dry-run] [--yes]        restore what the last install replaced
-harness hold [--apply]                  the repositories in ~/BN, where the agent must ask before a commit, push, or PR
+harness hold [--apply|--remove]         the repositories in ~/BN, where the agent must ask before a commit, push, or PR
 harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-codely] [--dry-run]
 harness check [--fast] [--list]         ShellCheck, validate, and Bats: what CI runs (--fast: suites for changed files)
 harness validate                        skills, agents, settings, and script syntax

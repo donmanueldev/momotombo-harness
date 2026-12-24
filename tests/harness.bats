@@ -626,6 +626,10 @@ snapshot() {
     run harness check --fast --list
     [[ "$status" -eq 0 && -z "$output" ]] || { echo "$output"; return 1; }
 
+    echo "More" >> "$REPO/skills/demo/SKILL.md"
+    run harness check --fast --list
+    [[ "$output" == "tests/harness.bats" ]] || { echo "$output"; return 1; }
+
     echo "# change" >> "$REPO/bin/harness"
     run harness check --fast --list
     [[ "$output" == $'tests/harness.bats\ntests/init.bats' ]] || { echo "$output"; return 1; }
@@ -701,16 +705,16 @@ snapshot() {
     for flags in "" "--apply --dry-run"; do
         # shellcheck disable=SC2086 # separate flags
         run harness hold $flags
-        [[ "$status" -eq 0 && "$output" == *"○ ~/BN: no ask rules yet"* && "$output" == *"○ ~/BN/group/app: no"* && "$output" == *"○ ~/BN/web: no"* && "$output" == *"3 of 3 have no ask rules"* ]] || { echo "$output"; return 1; }
+        [[ "$status" -eq 0 && "$output" == *"○ ~/BN: no ask rules yet"* && "$output" == *"○ ~/BN/group: no"* && "$output" == *"○ ~/BN/group/app: no"* && "$output" == *"○ ~/BN/web: no"* && "$output" == *"4 of 4 have no ask rules"* ]] || { echo "$output"; return 1; }
         [[ "$(snapshot "$HOME/BN")" == "$before" ]] || return 1
     done
     harness install
     run harness doctor
-    [[ "$status" -ne 0 && "$output" == *"3 folder(s) in ~/BN have no ask rules"* ]] || { echo "$output"; return 1; }
+    [[ "$status" -ne 0 && "$output" == *"4 folder(s) in ~/BN have no ask rules"* ]] || { echo "$output"; return 1; }
 
     run harness hold --apply
-    [[ "$status" -eq 0 && "$output" == *"3 of 3 ask first"* ]] || { echo "$output"; return 1; }
-    for dir in "$HOME/BN" "$HOME/BN/group/app" "$HOME/BN/web"; do
+    [[ "$status" -eq 0 && "$output" == *"4 of 4 ask first"* ]] || { echo "$output"; return 1; }
+    for dir in "$HOME/BN" "$HOME/BN/group" "$HOME/BN/group/app" "$HOME/BN/web"; do
         jq -e '.permissions.ask | index("Bash(git commit *)") != null and index("Bash(git push *)") != null and index("Bash(gh pr create *)") != null' "$dir/.claude/settings.local.json" >/dev/null || return 1
     done
     jq -e '.permissions.allow == ["Bash(ls)"] and (.permissions.ask | index("Bash(rm *)") != null)' "$HOME/BN/web/.claude/settings.local.json" >/dev/null || return 1
@@ -735,7 +739,7 @@ snapshot() {
 
 @test "the versioned settings let a verified PR through, ask before main and merges, and turn off two skills" {
     jq -e '(.permissions.allow | index("Bash(git commit *)") != null and index("Bash(git push -u origin feature/*)") != null and index("Bash(gh pr create *)") != null)
-        and (.permissions.ask | index("Bash(gh pr merge *)") != null and index("Bash(git push * main)") != null)
+        and (.permissions.ask | index("Bash(gh pr merge *)") != null and index("Bash(git push * main)") != null and index("Bash(git push *:main *)") != null and index("Bash(git push *refs/heads/main)") != null)
         and (.permissions.deny | index("Bash(git push * --force*)") != null)
         and .skillOverrides == {"impeccable": "off", "mobile-app-design": "off"}' "$PROJECT_DIR/global/claude/settings.json" >/dev/null || return 1
 }
@@ -743,4 +747,41 @@ snapshot() {
 @test "the global instructions stay short and hold no rule against the delivery flow" {
     [[ "$(wc -w < "$PROJECT_DIR/global/AGENTS.md")" -lt 417 ]] || return 1
     ! grep -rniE 'only when the (user|request) asks for (it|a pr)|without a request for prs|asking for (a )?prs? .*approves' "$PROJECT_DIR/global/AGENTS.md" "$PROJECT_DIR/skills" || return 1
+}
+
+@test "hold reaches linked folders, deep repositories, and the folders that lead to them" {
+    mkdir -p "$TEST_TMP/disk/a b/c/d/e/f/deep" "$TEST_TMP/elsewhere/linked" "$TEST_TMP/elsewhere/group/inner"
+    ln -s "$TEST_TMP/disk" "$HOME/BN"
+    ln -s "$TEST_TMP/elsewhere/linked" "$HOME/BN/linked"
+    ln -s "$TEST_TMP/elsewhere/group" "$HOME/BN/group"
+    for dir in "a b/c/d/e/f/deep" linked group/inner; do git -C "$HOME/BN/$dir" init -q; done
+    run harness hold --apply
+    [[ "$status" -eq 0 && "$output" == *"10 of 10 ask first"* ]] || { echo "$output"; return 1; }
+    for dir in . "a b" "a b/c/d/e/f" "a b/c/d/e/f/deep" linked group group/inner; do
+        [[ -f "$HOME/BN/$dir/.claude/settings.local.json" ]] || { echo "$dir"; return 1; }
+    done
+}
+
+@test "hold --remove takes out only its rules, and undo still restores the last install" {
+    mkdir -p "$HOME/BN/app/.claude" "$HOME/BN/web" "$HOME/.claude"
+    git -C "$HOME/BN/app" init -q
+    git -C "$HOME/BN/web" init -q
+    echo '{"permissions": {"ask": ["Bash(rm *)"]}}' > "$HOME/BN/app/.claude/settings.local.json"
+    echo '{"model": "opus"}' > "$HOME/.claude/settings.json"
+    harness install
+    harness hold --apply
+    run harness undo --dry-run
+    [[ "$output" == *"~/.claude/settings.json"* && "$output" != *BN* ]] || { echo "$output"; return 1; }
+    run harness hold --remove
+    [[ "$status" -eq 0 && "$output" == *"~/BN/app: ask rules removed"* ]] || { echo "$output"; return 1; }
+    jq -e '. == {"permissions": {"ask": ["Bash(rm *)"]}}' "$HOME/BN/app/.claude/settings.local.json" >/dev/null || return 1
+    [[ ! -e "$HOME/BN/web/.claude/settings.local.json" && ! -e "$HOME/BN/.claude/settings.local.json" ]] || return 1
+}
+
+@test "hold leaves an unreadable settings file alone and says so" {
+    mkdir -p "$HOME/BN/app/.claude"
+    git -C "$HOME/BN/app" init -q
+    echo '{ // note' > "$HOME/BN/app/.claude/settings.local.json"
+    run harness hold --apply
+    [[ "$status" -ne 0 && "$output" == *"is not a valid JSON object; left unchanged"* && "$(cat "$HOME/BN/app/.claude/settings.local.json")" == '{ // note' ]] || { echo "$output"; return 1; }
 }

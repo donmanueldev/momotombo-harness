@@ -21,9 +21,23 @@
     "ask": [
       "Bash(gh pr merge *)",
       "Bash(git push * main)",
-      "Bash(git push * master)",
+      "Bash(git push * main *)",
       "Bash(git push *:main)",
-      "Bash(git push *:master)"
+      "Bash(git push *:main *)",
+      "Bash(git push *refs/heads/main)",
+      "Bash(git push *refs/heads/main *)",
+      "Bash(git push * master)",
+      "Bash(git push * master *)",
+      "Bash(git push *:master)",
+      "Bash(git push *:master *)",
+      "Bash(git push *refs/heads/master)",
+      "Bash(git push *refs/heads/master *)",
+      "Bash(git push * develop)",
+      "Bash(git push * develop *)",
+      "Bash(git push *:develop)",
+      "Bash(git push *:develop *)",
+      "Bash(git push *refs/heads/develop)",
+      "Bash(git push *refs/heads/develop *)"
     ],
     "deny": [
       "Read(**/.env)",
