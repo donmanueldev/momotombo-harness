@@ -856,11 +856,12 @@ routing_rows() {
 
 # Render the Codex agent for a Claude agent.
 codex_agent() {
-    local file="$1" fm name description model
+    local file="$1" fm name description model tools
     fm=$(frontmatter "$file")
     name=$(sed -n 's/^name: //p' <<<"$fm")
     description=$(sed -n 's/^description: //p' <<<"$fm")
     model=$(sed -n 's/^model: //p' <<<"$fm")
+    tools=$(sed -n 's/^tools: //p' <<<"$fm")
     echo "# Generated from global/claude/agents/$name.md by 'harness codex-agents'. Edit that file, then regenerate."
     echo "name = $(toml_string "$name")"
     echo "description = $(toml_string "$description")"
@@ -868,6 +869,8 @@ codex_agent() {
     read -r codex_model effort <<<"$(codex_tier "$model")"
     [ "$codex_model" = "-" ] || echo "model = \"$codex_model\""
     echo "model_reasoning_effort = \"$effort\""
+    # Codex has no tool list per agent, so the sandbox enforces what `tools` does in Claude.
+    [ -z "$tools" ] || [[ "$tools" =~ (Bash|Edit|Write) ]] || echo 'sandbox_mode = "read-only"'
     echo "developer_instructions = '''"
     body "$file"
     while read -r skill; do

@@ -364,6 +364,20 @@ snapshot() {
     [[ "$output" != *"git-ops"*"drift"* ]] || { echo "$output"; return 1; }
 }
 
+@test "codex-agents gives a read-only sandbox to the agents whose tools can only read" {
+    printf -- '---\nname: git-ops\ndescription: Git\ntools: Read, Grep, Glob\nmodel: haiku\n---\nBody\n' > "$REPO/global/claude/agents/git-ops.md"
+    harness codex-agents
+    grep -q '^sandbox_mode = "read-only"$' "$REPO/global/codex/agents/git-ops.toml" || return 1
+    printf -- '---\nname: git-ops\ndescription: Git\ntools: Read, Bash\nmodel: haiku\n---\nBody\n' > "$REPO/global/claude/agents/git-ops.md"
+    harness codex-agents
+    ! grep -q '^sandbox_mode' "$REPO/global/codex/agents/git-ops.toml" || return 1
+}
+
+@test "the reviewer can only read, in Claude and in Codex" {
+    grep -q '^tools: Read, Grep, Glob$' "$PROJECT_DIR/global/claude/agents/reviewer.md" || return 1
+    grep -q '^sandbox_mode = "read-only"$' "$PROJECT_DIR/global/codex/agents/reviewer.toml" || return 1
+}
+
 @test "codex-agents removes generated agents whose Claude agent is gone and keeps hand-written ones" {
     printf -- '---\nname: planner\ndescription: Plan\nmodel: opus\n---\nBody\n' > "$REPO/global/claude/agents/planner.md"
     harness codex-agents
