@@ -1,7 +1,5 @@
 mattpocock/skills tdd codebase-design diagnosing-bugs
-emilkowalski/skills break-ui write-swift apple-design emil-design-eng animate mobile-native fix-layout-shift
+emilkowalski/skills break-ui animate mobile-native fix-layout-shift
 cursor/plugins unslop
 vercel-labs/agent-browser agent-browser
-Kotlin/kotlin-agent-skills kotlin-tooling-java-to-kotlin
 Leonxlnx/taste-skill design-taste-frontend
-Appllama/appllama-skills appllama-app-design-skill appllama-usage

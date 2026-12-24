@@ -118,17 +118,5 @@
   "statusLine": {
     "type": "command",
     "command": "\"$HOME/.claude/statusline.sh\""
-  },
-  "enabledPlugins": {
-    "expo@claude-plugins-official": true,
-    "skills@swmansion": true
-  },
-  "extraKnownMarketplaces": {
-    "swmansion": {
-      "source": {
-        "source": "github",
-        "repo": "software-mansion-labs/skills"
-      }
-    }
   }
 }

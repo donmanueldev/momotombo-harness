@@ -617,6 +617,23 @@ snapshot() {
     grep -q -- "--skill beta" "$TEST_TMP/npx-calls" && ! grep -q -- "--skill alpha" "$TEST_TMP/npx-calls" || return 1
 }
 
+@test "install names the skills and plugins that stopped being global and leaves them in place" {
+    harness install
+    run harness doctor
+    [[ "$output" != *"no longer global"* ]] || { echo "$output"; return 1; }
+
+    mkdir -p "$HOME/.agents/skills/write-swift"
+    echo x > "$HOME/.agents/skills/write-swift/SKILL.md"
+    jq '.enabledPlugins = {"expo@claude-plugins-official": true, "mine@me": true}' "$HOME/.claude/settings.json" > "$TEST_TMP/s.json"
+    cp "$TEST_TMP/s.json" "$HOME/.claude/settings.json"
+    for command in install doctor; do
+        run harness "$command"
+        [[ "$output" == *"skills@1.8.1 remove -g write-swift -y"* && "$output" == *"claude plugin disable expo@claude-plugins-official --scope user"* && "$output" != *"mine@me"* ]] || { echo "$output"; return 1; }
+    done
+    [[ -f "$HOME/.agents/skills/write-swift/SKILL.md" ]] || return 1
+    jq -e '.enabledPlugins | length == 2' "$HOME/.claude/settings.json" >/dev/null || return 1
+}
+
 @test "check --fast --list picks the suites that cover the changed files" {
     git -C "$REPO" init -q
     mkdir -p "$REPO/tests"

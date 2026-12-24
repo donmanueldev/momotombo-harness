@@ -49,7 +49,7 @@ harness doctor
 
 `install` never deletes your data:
 - A file that differs from the harness is kept, unless you pass `--force`. With `--force` it is backed up first.
-- Settings are **merged**: other tools' hooks and your keys stay, permissions are combined, and the keys the harness sets (`model`, `statusLine`, `attribution`, `enabledPlugins`, its own hooks) take the harness's value. The previous file is backed up first.
+- Settings are **merged**: other tools' hooks and your keys stay, permissions are combined, and the keys the harness sets (`model`, `statusLine`, `attribution`, its own hooks) take the harness's value. The previous file is backed up first.
 - `harness undo` restores the last backup. Backups live in `~/.local/state/momotombo-harness/backups` (override with `HARNESS_BACKUP_DIR`), outside the checkout, because they hold copies of your own config.
 
 In Codex, approve the guard hook once with `/hooks`.
@@ -62,6 +62,8 @@ harness install    # needed: it also removes the hooks that were retired from yo
 harness doctor
 ```
 
+Skills and plugins for one stack are no longer global: `install` prints the commands that remove or turn them off on the machine. First run `harness init` in each Expo or iOS project, which adds them there.
+
 `install` never turns strict mode on. In each product repo, ask the agent to update `check:fast` from its kitchen: the old one ran the whole suite.
 
 ## Start a product
@@ -70,6 +72,8 @@ harness doctor
 cd ~/momotombo/my-product
 harness init                     # detects Laravel, PHP, React, Expo, Go, Rust, Android, iOS, or pass --stack laravel,react
 ```
+
+`init` also adds the skills only that stack needs (`project/skill-packs.txt`): Appllama's and the Expo and Software Mansion plugins on Expo, `write-swift` on iOS. Commit them. Claude plugins are downloaded per clone, so each teammate runs `harness init` once.
 
 Then fill in the Architecture section of `AGENTS.md`, trim the seeded `docs/`, ask the agent to set up the kitchen (lint, static analysis, and the check commands for your stack, from `skills/momotombo-mode/kitchens/`), and commit.
 
@@ -159,9 +163,9 @@ global/AGENTS.md         → ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
 global/claude/           Claude agents, status line, settings (merged)
 global/codex/            Codex agents (generated), .rules, hooks (merged)
 global/hooks/            guard-bash.sh, format-on-edit.sh, quality-gate.sh, loop-stop.sh (both tools), stall-watch.sh (Claude)
-global/skill-packs.txt   skills from other authors (Matt Pocock, Emil Kowalski, taste-skill, Appllama, unslop, agent-browser, Kotlin), installed by `harness install`
+global/skill-packs.txt   skills from other authors for any project (Matt Pocock, Emil Kowalski, taste-skill, unslop, agent-browser), installed by `harness install`
 skills/                  → ~/.claude/skills and ~/.agents/skills
-project/                 what `harness init` copies: docs/ seeds and stacks/ lint configs
+project/                 what `harness init` copies (docs/ seeds, stacks/ lint configs) and the skills it adds per stack (skill-packs.txt)
 bin/harness              the CLI (bash + jq)
 tests/                   Bats suites; CI runs them on macOS
 tests/evals/             before/after evals of the harness on a real product repo (by hand; costs tokens)

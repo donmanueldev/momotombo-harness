@@ -14,7 +14,8 @@ setup() {
 echo "npx $*" >> "$STUB_LOG"
 mkdir -p .agents/skills/codely-doc-create && echo "---" > .agents/skills/codely-doc-create/SKILL.md
 SH
-    chmod +x "$STUBS/npx"
+    printf '#!/bin/sh\necho "claude $*" >> "$STUB_LOG"\n' > "$STUBS/claude"
+    chmod +x "$STUBS/npx" "$STUBS/claude"
     export STUB_LOG="$TEST_TMP/stub.log"
     export PATH="$STUBS:$PATH"
 }
@@ -348,4 +349,34 @@ laravel_app() {
     [[ "$output" != *"Laravel Boost is not installed"* ]] || return 1
     ! grep -q 'CodelyTV' "$STUB_LOG" 2>/dev/null || return 1
     grep -q "record-rule" "$APP/.ai/guidelines/docs-map.md" || return 1
+}
+
+@test "an Expo project gets its own skills and plugins, in the project and not globally" {
+    echo '{"dependencies": {"expo": "~58.0.0"}}' > "$APP/package.json"
+    run init --dry-run
+    [[ "$output" == *"would add expo skills: appllama-app-design-skill appllama-usage"* && ! -e "$STUB_LOG" ]] || { echo "$output"; return 1; }
+
+    run init
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    grep -qx "npx -y skills@1.8.1 add Appllama/appllama-skills --skill appllama-app-design-skill --skill appllama-usage -a claude-code -a codex -y" "$STUB_LOG" || { cat "$STUB_LOG"; return 1; }
+    grep -qx "claude plugin install expo@claude-plugins-official --scope project" "$STUB_LOG" || return 1
+    grep -qx "claude plugin install skills@swmansion --scope project" "$STUB_LOG" || return 1
+    ! grep -q "write-swift" "$STUB_LOG" || return 1
+
+    mkdir -p "$APP/.agents/skills/appllama-app-design-skill"
+    echo x > "$APP/.agents/skills/appllama-app-design-skill/SKILL.md"
+    rm "$STUB_LOG"
+    run init
+    grep -q "add Appllama/appllama-skills --skill appllama-usage -a" "$STUB_LOG" || { cat "$STUB_LOG"; return 1; }
+}
+
+@test "other stacks don't get the Expo skills, and a failed install only warns" {
+    echo '{"dependencies": {"react": "19.0.0"}}' > "$APP/package.json"
+    run init
+    ! grep -qE "appllama|write-swift|claude plugin" "$STUB_LOG" || { cat "$STUB_LOG"; return 1; }
+
+    printf '#!/bin/sh\nexit 1\n' > "$STUBS/npx"
+    cp "$STUBS/npx" "$STUBS/claude"
+    run init --stack expo,ios
+    [[ "$status" -eq 0 && "$output" == *"expo skills failed to install"* && "$output" == *"ios skills failed to install"* && "$output" == *"Expo plugins failed to install"* ]] || { echo "$output"; return 1; }
 }
