@@ -2,7 +2,7 @@
 
 Verified against docs.expo.dev for SDK 58 (React Native 0.88) in November 2026: the React Compiler, ESLint, unit testing, typed routes, environment variables, CNG, and MCP guides. Check the docs for the project's SDK before changing this setup.
 
-The Expo plugin skills own the how-to of routing (`expo-router`), native UI (`expo-native-ui`, `expo-ui`), animation (`expo-animation`), data fetching (`expo-data-fetching`), native modules (`expo-module`), builds and updates (`eas-*`), and upgrades (`expo-upgrade`). Software Mansion's `react-native-best-practices` owns performance and its libraries (Reanimated, Gesture Handler, Screens). Use those skills; this kitchen only sets up what rejects bad code.
+`harness init` installs the Expo and Software Mansion plugins and the Appllama skills in the project. The Expo plugin skills own the how-to of routing (`expo-router`), native UI (`expo-native-ui`, `expo-ui`), animation (`expo-animation`), data fetching (`expo-data-fetching`), native modules (`expo-module`), builds and updates (`eas-*`), and upgrades (`expo-upgrade`). Software Mansion's `react-native-best-practices` owns performance and its libraries (Reanimated, Gesture Handler, Screens). Use those skills; this kitchen only sets up what rejects bad code.
 
 ## Setup
 
