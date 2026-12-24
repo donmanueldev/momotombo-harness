@@ -1,5 +1,6 @@
 # Momotombo harness command policy for Codex. Prefix rules have no wildcards, so they miss a flag
-# after an arbitrary argument (git push origin x --force); the instructions cover that case.
+# after an arbitrary argument (git push origin x --force, gh api <path> -X PUT) and a merge
+# through gh api graphql; the instructions cover those cases.
 # Strictest match wins.
 
 prefix_rule(
@@ -43,11 +44,51 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["git", "push", ["-u", "--set-upstream"], ["origin", "upstream"], ["main", "master"]],
+    pattern = ["git", "push", ["-u", "--set-upstream"], ["origin", "upstream"], ["main", "master", "HEAD:main", "HEAD:master"]],
     decision = "forbidden",
     justification = "Never push directly to main. Open a pull request.",
     match = [["git", "push", "-u", "origin", "main"]],
     not_match = [["git", "push", "-u", "origin", "feature/x"]],
+)
+
+prefix_rule(
+    pattern = ["git", "push", ["origin", "upstream"], ["develop", "HEAD:develop"]],
+    decision = "prompt",
+    justification = "develop is updated through a pull request. Ask the user first.",
+    match = [["git", "push", "origin", "develop"], ["git", "push", "origin", "HEAD:develop"]],
+    not_match = [["git", "push", "origin", "develop-fixes"]],
+)
+
+prefix_rule(
+    pattern = ["git", "push", ["-u", "--set-upstream"], ["origin", "upstream"], ["develop", "HEAD:develop"]],
+    decision = "prompt",
+    justification = "develop is updated through a pull request. Ask the user first.",
+    match = [["git", "push", "-u", "origin", "develop"]],
+    not_match = [["git", "push", "-u", "origin", "feature/x"]],
+)
+
+prefix_rule(
+    pattern = ["gh", "pr", "merge"],
+    decision = "prompt",
+    justification = "Merging needs the user's yes.",
+    match = [["gh", "pr", "merge", "12", "--squash"]],
+    not_match = [["gh", "pr", "view", "12"]],
+)
+
+prefix_rule(
+    pattern = ["gh", "api", ["-X", "--method"], "PUT"],
+    decision = "prompt",
+    justification = "A PUT can merge a pull request. Merging needs the user's yes.",
+    match = [["gh", "api", "-X", "PUT", "repos/a/b/pulls/12/merge"]],
+    not_match = [["gh", "api", "repos/a/b/pulls/12"]],
+)
+
+prefix_rule(
+    pattern = ["gh", "api", ["-XPUT", "--method=PUT"]],
+    decision = "prompt",
+    justification = "A PUT can merge a pull request. Merging needs the user's yes.",
+    match = [["gh", "api", "-XPUT", "repos/a/b/pulls/12/merge"], ["gh", "api", "--method=PUT", "repos/a/b/pulls/12/merge"]],
+    not_match = [["gh", "api", "-XGET", "repos/a/b/pulls/12"]],
 )
 
 prefix_rule(

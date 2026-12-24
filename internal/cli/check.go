@@ -31,7 +31,7 @@ func suitesFor(path string) []string {
 		return []string{harness}
 	case in("global/codex/"):
 		return []string{codex}
-	case in("project/claude/"):
+	case in("project/claude/", ".claude/"):
 		return []string{cloud}
 	case path == "project/held-settings.json":
 		return []string{harness}

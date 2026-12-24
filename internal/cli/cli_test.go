@@ -296,6 +296,7 @@ func TestSuitesFor(t *testing.T) {
 		"tests/init.bats":                               "tests/init.bats",
 		"tests/evals/run.sh":                            "tests/evals.bats",
 		"skills/demo/SKILL.md":                          "tests/harness.bats",
+		".claude/rules/cloud.md":                        "tests/cloud.bats",
 		"skills/momotombo-mode/playbooks/heavy-work.md": "tests/cloud.bats tests/harness.bats",
 		"global/codex/rules/x.rules":                    "tests/codex.bats",
 		"global/claude/settings.json":                   "tests/harness.bats",

@@ -79,9 +79,11 @@ With Laravel Boost (`boost.json`), Boost owns `AGENTS.md` and it is often gitign
 A Claude Code cloud session clones the repository from GitHub and sees only what is in it, not your `~/.claude`. `harness init` adds what it needs, and never replaces what you have:
 
 - `.claude/settings.json` with `attribution` (no co-author line, no PR footer, no session link). An existing file keeps its values and gets only the missing ones.
-- `.claude/rules/cloud.md`: the few global rules that matter there (language, delivery, design first, the closing message). It is not a copy of the global instructions.
+- `.claude/rules/cloud.md`: the few global rules that matter there (language, commit format, delivery, what to ask first, secrets, design first, the closing message). It is not a copy of the global instructions.
 
 Repositories in `~/BN` get neither, and they are never proposed for the cloud.
+
+Permission rules stay on your machine: in the cloud, "ask before a merge" is only an instruction. Protect `main` on GitHub (Settings, Branches: require a pull request and the CI check) so it holds there too.
 
 ```bash
 harness cloud check                # this project
@@ -148,8 +150,8 @@ Both tools pick agents from their descriptions, and the playbooks name the ones 
 
 The harness installs no hooks. The ones it had (command guard, secret-read guard, format on edit, comment guard, stall watcher, loop, quality gate) blocked harmless commands and sent finished work back, so `install` takes them out of an existing setup and `doctor` flags any that is left. Hooks from other tools stay. What protects the machine now:
 
-- **Claude permission rules** (`global/claude/settings.json`): let commits, pushes of a work branch, and `gh pr create` go without a prompt; ask before `gh pr merge` and a push to `main`, `master`, or `develop`; and deny force-push, `reset --hard`, and the Read tool on `.env` files (`.env`, `.env.local`, `.env.production`, `.env.staging`, …), `~/.ssh`, and AWS credentials.
-- **Codex `.rules`** forbid force-push, pushes to `main`, `reset --hard`, `git clean` on the whole tree, forced checkouts, and `--no-verify`.
+- **Claude permission rules** (`global/claude/settings.json`): let commits, pushes of a work branch, and `gh pr create` go without a prompt; ask before a merge (`gh pr merge`, or through `gh api`) and a push to `main`, `master`, or `develop`; and deny force-push, `reset --hard`, and the Read tool on `.env` files (`.env`, `.env.local`, `.env.production`, `.env.staging`, …), `~/.ssh`, AWS credentials, and key files anywhere on the disk (`.p8`, `.p12`, `.pfx`, `.pem`, `.key`, `.jks`, `.keystore`). The `.env` rules cover the folder the session works in.
+- **Codex `.rules`** forbid force-push, pushes to `main`, `reset --hard`, `git clean` on the whole tree, forced checkouts, and `--no-verify`, and ask before `gh pr merge`, a `gh api` PUT, and a push to `develop`.
 - **Instructions** cover the rest: a permission rule matches the text of a command, so it is a safety net, not a sandbox.
 
 If a legitimate command is denied, run it yourself (prefix it with `!` in Claude Code).
