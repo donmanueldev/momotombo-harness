@@ -28,19 +28,11 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["git", "clean", ["-f", "--force", "-ff", "-fd", "-df", "-fx", "-xf", "-fX", "-Xf", "-fdx", "-fxd", "-dfx", "-dxf", "-xdf", "-xfd"]],
+    pattern = ["git", "clean", ["-f", "--force", "-ff", "-fd", "-df", "-fx", "-xf", "-fX", "-Xf", "-fdx", "-fxd", "-dfx", "-dxf", "-xdf", "-xfd"], [".", "./", ":/", "*", "/"]],
     decision = "forbidden",
-    justification = "Deletes untracked files permanently.",
-    match = [["git", "clean", "-fd"], ["git", "clean", "-fx"]],
-    not_match = [["git", "clean", "-n"]],
-)
-
-prefix_rule(
-    pattern = ["git", "clean", ["-d", "-x", "-X", "-q", "-dx", "-xd"], ["-f", "--force", "-fd", "-df", "-fx", "-xf"]],
-    decision = "forbidden",
-    justification = "Deletes untracked files permanently.",
-    match = [["git", "clean", "-d", "-f"]],
-    not_match = [["git", "clean", "-d", "-n"]],
+    justification = "Deletes every untracked file. Name the path to clean. (A git clean with no path: the guard hook blocks it.)",
+    match = [["git", "clean", "-fd", "."], ["git", "clean", "-fdx", ":/"]],
+    not_match = [["git", "clean", "-n"], ["git", "clean", "-fd", "build"]],
 )
 
 prefix_rule(

@@ -174,12 +174,11 @@ cat .env"
 
 @test "guard blocks a commit after switching to a protected branch, and bare pushes from main" {
     git -C "$TEST_TMP" init -q -b feature/x
-    for command in 'git checkout main && git commit -m x' 'git switch develop; git commit -m x'; do
+    for command in 'git checkout main && git commit -m x' 'git switch master; git commit -m x'; do
         run guard "$command"
         [[ "$status" -eq 2 ]] || { echo "not blocked: $command"; return 1; }
     done
-    run guard 'git checkout -b feature/y && git commit -m x'
-    [[ "$status" -eq 0 ]] || return 1
+    expect_allowed 'git checkout -b feature/y && git commit -m x' 'git switch develop; git commit -m x' || return 1
 
     git -C "$TEST_TMP" switch -q -c main
     for command in 'git push' 'git push origin' 'git push origin HEAD'; do
@@ -470,6 +469,53 @@ cat .env'; do
         run guard "$command"
         [[ "$status" -eq 2 ]] || { echo "not blocked: $command"; return 1; }
     done
+}
+
+@test "guard allows git clean -f on named paths inside the repository" {
+    repo_on "$TEST_TMP" feature/x
+    mkdir -p "$TEST_TMP/build/cache" "$TEST_TMP/app"
+    touch "$TEST_TMP/debug.log"
+    expect_allowed \
+        'git clean -fd build' \
+        'git clean -f debug.log' \
+        'git clean -fdx ./build/cache app/tmp.txt' \
+        'git clean -d --force -- build' \
+        'git clean -fd -e keep.txt build' \
+        'git clean -fde keep.txt build' \
+        "git clean -fd $TEST_TMP/build" \
+        'cd app && git clean -fd ../build' \
+        'git -C app clean -f tmp.txt' || return 1
+    ln -s "$TEST_TMP" "$BATS_TEST_TMPDIR/link"
+    CWD=$BATS_TEST_TMPDIR/link expect_allowed 'git clean -fd build' || return 1
+}
+
+@test "guard blocks git clean -f when it can reach more than a named path" {
+    repo_on "$TEST_TMP" feature/x
+    mkdir -p "$TEST_TMP/app"
+    expect_blocked \
+        'git clean -fdx' \
+        'git clean -fd .' \
+        'git clean -fd build .' \
+        'git clean -fd -- .' \
+        'cd app && git clean -fd ..' \
+        "git clean -fd $TEST_TMP" \
+        'git clean -fd /' \
+        'git clean -fd ../other' \
+        'git clean -fd ~' \
+        "git clean -fd '*'" \
+        'git clean -fd *' \
+        "git clean -fd ':/'" \
+        "git clean -fd ':!keep me'" \
+        'git clean -fd "$DIR"' \
+        'git clean -fd $DIR' \
+        'git clean -fd "$(pwd)"' \
+        'git clean -fd {build,.}' \
+        'git clean -ffd build' \
+        'git clean -f -f -d build' \
+        'git clean -f --exc build' \
+        'git clean -f -ekeepe . build' \
+        'echo . | xargs git clean -fd build' \
+        'bash -c "git clean -fd"' || return 1
 }
 
 @test "guard treats quoted text given to non-executing commands as data" {
@@ -896,7 +942,8 @@ E" || return 1
     expect_blocked 'git pull origin feature/x' 'git pull --rebase origin other' 'git rebase feature/x' 'git rebase -i HEAD~2' || return 1
     expect_allowed 'git pull' 'git pull --ff-only' 'git pull origin main' 'git rebase --abort' || return 1
     git -C "$TEST_TMP" switch -q -c develop
-    expect_blocked 'git push' 'git push origin' || return 1
+    expect_blocked 'git push' 'git push origin' 'git push origin develop' 'git rebase feature/x' 'git branch -D develop' || return 1
+    expect_allowed 'git commit -m x' 'git merge --no-ff feature/x' 'git cherry-pick abc123' 'git pull origin feature/x' || return 1
     git -C "$TEST_TMP" switch -q -c feature/x
     expect_blocked 'git rebase origin/develop main' || return 1
     expect_allowed 'git rebase origin/develop' 'git pull origin develop' || return 1

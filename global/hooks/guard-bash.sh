@@ -206,9 +206,9 @@ if [ -n "$code_body" ]; then
     code_flat=$(tr "\n\"'" ' ' <<<"$code_words" | normalize)
 fi
 
-# Sets resolved to the directory a cd (or git -C) into target lands in, the way cd's logical paths
-# work, without forking: the guard runs before every command.
-resolve_dir() {
+# Sets absolute to target as seen from base, the way cd's logical paths work, without forking: the
+# guard runs before every command.
+absolute_path() {
     local base=$1 target=$2 part out=""
     local parts=()
     target=${target/#\~/$HOME}
@@ -216,7 +216,6 @@ resolve_dir() {
     target=${target//$'\002'/(}
     target=${target//$'\003'/)}
     [[ "$target" = /* ]] || target="$base/$target"
-    [ -f "$target" ] && target=${target%/*}
     IFS=/ read -ra parts <<<"$target"
     for part in ${parts[@]+"${parts[@]}"}; do
         case "$part" in
@@ -225,8 +224,14 @@ resolve_dir() {
             *) out="$out/$part" ;;
         esac
     done
-    target=${out:-/}
-    if [ -d "$target" ]; then resolved=$target; else resolved=$base; fi
+    absolute=${out:-/}
+}
+
+# Sets resolved to the directory a cd (or git -C) into target lands in.
+resolve_dir() {
+    absolute_path "$1" "$2"
+    [ -f "$absolute" ] && absolute=${absolute%/*}
+    if [ -d "$absolute" ]; then resolved=$absolute; else resolved=$1; fi
 }
 
 # A `git checkout/switch <branch>` earlier in the same command changes the branch later commits land on.
@@ -238,22 +243,65 @@ branch_of() {
     fi
 }
 
-is_protected() { case "${1#refs/heads/}" in main | master | develop) return 0 ;; esac; return 1; }
+# main never takes local commits or merges. develop takes them, but nothing pushes to it, rewrites it,
+# or deletes it.
+is_main() { case "${1#refs/heads/}" in main | master) return 0 ;; esac; return 1; }
+is_protected() { is_main "$1" || [ "${1#refs/heads/}" = develop ]; }
 
 # Sets cur to the branch a git command lands on, checking the repository and any --git-dir,
-# --work-tree, or GIT_DIR one; succeeds when either is protected.
+# --work-tree, or GIT_DIR one; succeeds when either passes the test ($1, default is_protected).
 on_protected() {
     local r
     cur=""
     for r in "$repo" ${alt:+"$alt"}; do
         cur=$(branch_of "$r")
-        is_protected "$cur" && return 0
+        "${1:-is_protected}" "$cur" && return 0
     done
     return 1
 }
 
-protect_branch() {
-    on_protected && block "$1 directly on '$cur'; create a feature/bugfix branch first"
+protect_main() {
+    on_protected is_main && block "$1 directly on '$cur'; create a feature/bugfix branch first"
+    return 0
+}
+
+# git clean -f may delete one named path inside the repository, never the whole tree or a path the
+# guard can't resolve.
+check_clean() {
+    local t root force=0 dry=0 value=0 endopts=0
+    local paths=()
+    for t in "$@"; do
+        if [ $value -eq 1 ]; then value=0; continue; fi
+        if [ $endopts -eq 1 ]; then paths+=("$t"); continue; fi
+        case "$t" in
+            --) endopts=1 ;;
+            --*) long_opt "$t" --force 3 && force=$((force + 1))
+                long_opt "$t" --dry-run 3 && dry=1
+                [[ "$t" != *=* ]] && long_opt "$t" --exclude 3 && value=1 ;;
+            -*) short_opt "$t" f e && force=$((force + 1))
+                [[ "${t%%e*}" == *f*f* ]] && force=2
+                short_opt "$t" n e && dry=1
+                [[ "$t" == *e* && -z "${t#*e}" ]] && value=1 ;;
+            *) paths+=("$t") ;;
+        esac
+    done
+    [ $force -gt 0 ] && [ $dry -eq 0 ] || return 0
+    [ $force -eq 1 ] || block "git clean -ff also deletes nested repositories and worktrees"
+    if [ ${#paths[@]} -eq 0 ] || [ "${xargs_seen:-0}" -eq 1 ] || [ -n "$alt" ]; then
+        block "git clean -f without a path deletes every untracked file; name the path to clean"
+    fi
+    root=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || root=""
+    for t in "${paths[@]}"; do
+        case "$t" in
+            Q | :* | *[\$\{\*\?\[]*) block "git clean -f on $t can delete more than one path; name it literally" ;;
+        esac
+        absolute_path "$repo" "$t"
+        # git prints the physical root; the working directory may reach it through a symlink.
+        t=${absolute##*/}
+        absolute=$(cd "${absolute%/*}/" 2>/dev/null && pwd -P)/$t
+        [ -n "$root" ] && [[ "$absolute" == "$root"/?* ]] ||
+            block "git clean -f only takes a path inside the repository, not the repository itself"
+    done
     return 0
 }
 
@@ -477,17 +525,7 @@ check_git() {
             for t in "$@"; do long_opt "$t" --hard && block "git reset --hard discards uncommitted work"; done
             ;;
         clean)
-            local force=0 dry=0
-            for t in "$@"; do
-                case "$t" in
-                    --*) long_opt "$t" --force && force=1
-                        long_opt "$t" --dry-run && dry=1 ;;
-                    -*) short_opt "$t" f e && force=1
-                        short_opt "$t" n e && dry=1 ;;
-                esac
-            done
-            [ $force -eq 1 ] && [ $dry -eq 0 ] && block "git clean -f deletes untracked files"
-            ;;
+            check_clean "$@" ;;
         commit)
             local value=0
             for t in "$@"; do
@@ -502,7 +540,7 @@ check_git() {
                         fi ;;
                 esac
             done
-            protect_branch "committing" ;;
+            protect_main "committing" ;;
         merge)
             local ff_only=0
             for t in "$@"; do
@@ -511,12 +549,12 @@ check_git() {
                     --ff-only) ff_only=1 ;;
                 esac
             done
-            [ $ff_only -eq 1 ] || protect_branch "merging" ;;
+            [ $ff_only -eq 1 ] || protect_main "merging" ;;
         cherry-pick | revert | am)
             for t in "$@"; do case "$t" in --abort | --quit | --skip) return 0 ;; esac; done
-            protect_branch "running git $sub" ;;
+            protect_main "running git $sub" ;;
         pull)
-            on_protected || return 0
+            on_protected is_main || return 0
             local value=0 n=0
             for t in "$@"; do
                 if [ $value -eq 1 ]; then value=0; continue; fi
@@ -535,7 +573,7 @@ check_git() {
             for t in "$@"; do
                 case "$t" in --abort | --quit | --continue | --skip | --edit-todo | --show-current-patch) return 0 ;; esac
             done
-            protect_branch "rebasing"
+            on_protected && block "rebasing '$cur' rewrites a protected branch; rebase a feature branch instead"
             for t in "$@"; do
                 if [ $value -eq 1 ]; then value=0; continue; fi
                 case "$t" in
