@@ -83,7 +83,8 @@ func (a *App) initProject() error {
 	return nil
 }
 
-// add copies a file of project/ into the project, or says that it would.
+// add copies a file of project/ into the project, or says that it would. Callers check with present,
+// not exists: writing to a broken link would create its target, maybe outside the project.
 func (a *App) add(src, dir, file, note string) error {
 	if a.dryRun {
 		a.dry("would add %s", file)
@@ -104,7 +105,7 @@ func (a *App) add(src, dir, file, note string) error {
 // Installing those tools adds dependencies, so the agent does it with the user (setup-kitchen).
 func (a *App) addSeeds(dir string, stacks []string) error {
 	for _, file := range stackDocs(stacks) {
-		if !exists(filepath.Join(dir, file)) {
+		if !present(filepath.Join(dir, file)) {
 			if err := a.add(file, dir, file, ""); err != nil {
 				return err
 			}
@@ -113,7 +114,7 @@ func (a *App) addSeeds(dir string, stacks []string) error {
 	for _, stack := range stacks {
 		for _, src := range filesWithSuffix(filepath.Join(a.Root, "project/stacks", stack), "") {
 			file := filepath.Base(src)
-			if exists(filepath.Join(dir, file)) {
+			if present(filepath.Join(dir, file)) {
 				a.skip("%s exists (kept)", file)
 				continue
 			}
@@ -133,7 +134,7 @@ func (a *App) addBoostGuidelines(dir string, _ []string) error {
 	}
 	const docs, deps = ".ai/guidelines/docs-map.md", ".ai/guidelines/dependencies.md"
 	switch entries := docsMap(dir); {
-	case exists(filepath.Join(dir, docs)):
+	case present(filepath.Join(dir, docs)):
 		a.skip("%s exists (kept; add new docs to it by hand)", docs)
 	case a.dryRun:
 		a.dry("would write %s (Boost adds it to AGENTS.md)", docs)
@@ -146,7 +147,7 @@ func (a *App) addBoostGuidelines(dir string, _ []string) error {
 		a.ok("%s %s", docs, boostUpdate)
 	}
 	switch {
-	case exists(filepath.Join(dir, deps)):
+	case present(filepath.Join(dir, deps)):
 		a.skip("%s exists (kept)", deps)
 	case a.dryRun:
 		a.dry("would write %s (the install criteria override Boost's dependency line)", deps)
@@ -160,7 +161,7 @@ func (a *App) addAgentsMD(dir string, stacks []string) error {
 	path := filepath.Join(dir, "AGENTS.md")
 	check := checkLine(dir, "check")
 	switch {
-	case exists(path):
+	case present(path):
 		if !isFile(filepath.Join(dir, "boost.json")) {
 			if a.dryRun {
 				a.skip("AGENTS.md exists (kept). Make sure its docs map lists these existing docs, plus any added above:")

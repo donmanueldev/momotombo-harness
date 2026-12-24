@@ -13,8 +13,13 @@ if [ ! -x "$binary" ] || [ -n "$(cd "$root" && find go.mod cmd internal -newer "
     fi
     mkdir -p "$root/.build"
     # Built aside and moved, so another harness that is running or building never sees half a file.
-    trap 'rm -f "$binary.$$"' EXIT
-    (cd "$root" && go build -buildvcs=false -o "$binary.$$" ./cmd/harness)
+    # It gets the time the build started, so a source that changes meanwhile counts as newer.
+    trap 'rm -f "$binary.$$" "$binary.$$.start"' EXIT
+    touch "$binary.$$.start"
+    # Always for this machine, whatever Go settings the caller has.
+    (cd "$root" && unset GOOS GOARCH && GOWORK=off go build -buildvcs=false -o "$binary.$$" ./cmd/harness)
+    touch -r "$binary.$$.start" "$binary.$$"
+    rm -f "$binary.$$.start"
     mv -f "$binary.$$" "$binary"
 fi
 exec "$binary" "$@"

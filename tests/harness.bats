@@ -638,6 +638,48 @@ snapshot() {
     [[ "$status" -ne 0 && "$output" != *second* ]] || { echo "$output"; return 1; }
 }
 
+@test "a source that changes while it builds is built again, and the caller's Go settings don't count" {
+    mkdir -p "$REPO/cmd/harness" "$TEST_TMP/bin"
+    printf 'module example.com/x\n\ngo 1.23\n' > "$REPO/go.mod"
+    printf 'package main\n\nfunc main() { println("first") }\n' > "$REPO/cmd/harness/main.go"
+    # This go saves another version of the source right after it compiles the first one.
+    printf '#!/bin/bash\n"%s" "$@" || exit 1\n[ -e "%s/done" ] || { touch "%s/done"; sed -i.bak s/first/second/ cmd/harness/main.go; rm cmd/harness/main.go.bak; }\n' "$(command -v go)" "$TEST_TMP" "$TEST_TMP" > "$TEST_TMP/bin/go"
+    chmod +x "$TEST_TMP/bin/go"
+    printf 'go 1.23\n' > "$TEST_TMP/go.work"
+    rm -r "$REPO/.build"
+    GOOS=plan9 PATH="$TEST_TMP/bin:$PATH" run harness
+    [[ "$output" == first ]] || { echo "$output"; return 1; }
+    PATH="$TEST_TMP/bin:$PATH" run harness
+    [[ "$output" == second && "$(ls "$REPO/.build")" == harness ]] || { echo "$output"; ls "$REPO/.build"; return 1; }
+}
+
+@test "check says that Go is missing instead of failing in silence" {
+    mkdir -p "$TEST_TMP/bin"
+    for tool in bash dirname readlink find git; do ln -s "$(command -v "$tool")" "$TEST_TMP/bin/$tool"; done
+    cp "$PROJECT_DIR/go.mod" "$REPO/go.mod"
+    touch -t 200001010000 "$REPO/go.mod" # older than the build
+    PATH="$TEST_TMP/bin" run "$REPO/bin/harness" check --fast
+    [[ "$status" -eq 1 && "$output" == *"go is required (brew install go)"* ]] || { echo "$output"; return 1; }
+}
+
+@test "install works when HOME ends in a slash, and says when it can't read the settings" {
+    HOME="$HOME/" run harness install
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    [ "$(id -u)" -ne 0 ] || return 0 # root reads everything
+    chmod 000 "$HOME/.claude/settings.json"
+    run harness install
+    chmod 600 "$HOME/.claude/settings.json"
+    [[ "$status" -ne 0 && "$output" == *"ermission denied"* ]] || { echo "$output"; return 1; }
+}
+
+@test "hold goes on with the other repositories when it can't write one" {
+    for repo in a b c; do mkdir -p "$HOME/BN/$repo"; git -C "$HOME/BN/$repo" init -q; done
+    touch "$HOME/BN/a/.claude"
+    run harness hold --apply
+    [[ "$status" -eq 1 && "$output" == *"1 of 4 still have no ask rules"* ]] || { echo "$output"; return 1; }
+    [[ -f "$HOME/BN/b/.claude/settings.local.json" && -f "$HOME/BN/c/.claude/settings.local.json" ]] || return 1
+}
+
 @test "without Go, a build that is up to date still runs, and a missing one says what to install" {
     # Only what the launcher needs, so no Go of this machine is on the PATH.
     mkdir -p "$TEST_TMP/bin"

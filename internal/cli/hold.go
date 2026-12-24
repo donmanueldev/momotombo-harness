@@ -161,14 +161,15 @@ func (a *App) runHold() error {
 			a.warn("%s: %s is versioned there; left unchanged. Until that repository stops versioning it, only the instructions hold commits back", name, localSettings)
 			continue
 		}
-		if err := excludeLocalSettings(dir); err != nil {
-			return err
+		// A repository that can't be written must not leave the next ones without rules.
+		written, err := false, excludeLocalSettings(dir)
+		if err == nil {
+			written, err = a.writeHeld(filepath.Join(dir, localSettings), rules, true)
 		}
-		written, err := a.writeHeld(filepath.Join(dir, localSettings), rules, true)
 		if err != nil {
-			return err
+			a.warn("%s: %s", name, err)
 		}
-		if !written {
+		if !written || err != nil {
 			gaps++
 			continue
 		}
@@ -200,9 +201,9 @@ func (a *App) removeHeld(rules []any) error {
 		}
 		written, err := a.writeHeld(file, rules, false)
 		if err != nil {
-			return err
+			a.warn("%s: %s", a.pretty(dir), err)
 		}
-		if written {
+		if written && err == nil {
 			a.ok("%s: ask rules removed", a.pretty(dir))
 		} else {
 			result = errFailed

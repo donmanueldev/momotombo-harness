@@ -40,7 +40,11 @@ func (a *App) mergeSettings(repoFile, dest string) error {
 	}
 	current := jsonx.NewObject()
 	if isFile(dest) {
-		read, err := jsonx.ReadObject(dest)
+		data, err := os.ReadFile(dest)
+		if err != nil {
+			return err
+		}
+		read, err := jsonx.ParseObject(data)
 		switch {
 		case err == nil:
 			current = read

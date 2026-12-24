@@ -88,13 +88,17 @@ func (a *App) link(l link) error {
 	}
 	// A path conflicts when it holds something that isn't ours. A broken link holds nothing.
 	if exists(l.dest) && !a.ours(l.dest) {
-		replace, err := a.resolveConflict(l)
-		if err != nil || !replace {
-			return err
+		// It never asks, so an agent or a script can't get stuck halfway through an install.
+		if !a.force {
+			a.skip("%s exists and differs (kept; re-run with --force to replace it, with a backup)", a.pretty(l.dest))
+			return nil
 		}
 		if a.dryRun {
 			a.dry("would back up and replace %s", a.pretty(l.dest))
 			return nil
+		}
+		if err := a.backUp(l.dest); err != nil {
+			return err
 		}
 		if err := os.RemoveAll(l.dest); err != nil {
 			return err
@@ -115,44 +119,6 @@ func (a *App) link(l link) error {
 	}
 	a.ok("%s", a.pretty(l.dest))
 	return nil
-}
-
-// resolveConflict says whether to replace a file that isn't ours, and backs it up first.
-func (a *App) resolveConflict(l link) (bool, error) {
-	name := a.pretty(l.dest)
-	if a.force {
-		if a.dryRun {
-			return true, nil
-		}
-		return true, a.backUp(l.dest)
-	}
-	if !isTerminal(os.Stdin) {
-		a.skip("%s exists and differs (kept; re-run with --force to replace it, with a backup)", name)
-		return false, nil
-	}
-	if a.dryRun {
-		a.dry("would ask whether to replace %s", name)
-		return false, nil
-	}
-	a.say("")
-	a.warn("%s exists and differs from the harness", name)
-	for {
-		choice, err := a.ask("  [r]eplace (backup kept) / [k]eep local / [d]iff / [q]uit: ")
-		if err != nil {
-			return false, err
-		}
-		switch strings.ToLower(choice) {
-		case "r":
-			return true, a.backUp(l.dest)
-		case "k":
-			a.skip("%s (kept local)", name)
-			return false, nil
-		case "d":
-			_ = show("", "diff", "-r", l.dest, l.src) // status 1 only says that they differ
-		case "q":
-			return false, fmt.Errorf("aborted")
-		}
-	}
 }
 
 func (a *App) install() error {

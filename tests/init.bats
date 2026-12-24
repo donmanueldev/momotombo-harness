@@ -159,6 +159,15 @@ laravel_app() {
     ! grep -qi 'openspec' "$APP/AGENTS.md" || return 1
 }
 
+@test "init writes nothing through a broken link" {
+    mkdir -p "$APP/docs"
+    ln -s ../../outside.md "$APP/docs/documentation.md"
+    ln -s ../outside-agents.md "$APP/AGENTS.md"
+    run init
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    [[ ! -e "$TEST_TMP/outside.md" && ! -e "$TEST_TMP/outside-agents.md" ]] || return 1
+}
+
 @test "a Codely skill missing upstream is told apart from a network failure" {
     printf '#!/bin/sh\necho "x  [SKILLS_NO_MATCHING_SKILLS] No matching skills found for: create-rule"\nexit 1\n' > "$STUBS/npx"
     run init

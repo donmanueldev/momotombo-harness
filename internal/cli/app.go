@@ -48,6 +48,7 @@ func newApp() (*App, error) {
 	if home == "" {
 		return nil, errors.New("HOME is not set")
 	}
+	home = filepath.Clean(home)
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -60,7 +61,7 @@ func newApp() (*App, error) {
 		Root:       filepath.Dir(filepath.Dir(exe)), // the binary is <checkout>/.build/harness
 		Home:       home,
 		ClaudeHome: filepath.Join(home, ".claude"),
-		CodexHome:  envOr("CODEX_HOME", filepath.Join(home, ".codex")),
+		CodexHome:  filepath.Clean(envOr("CODEX_HOME", filepath.Join(home, ".codex"))),
 		AgentsHome: filepath.Join(home, ".agents"),
 		BackupDir:  envOr("HARNESS_BACKUP_DIR", filepath.Join(state, "momotombo-harness/backups")),
 		HeldRoot:   filepath.Join(home, "BN"),

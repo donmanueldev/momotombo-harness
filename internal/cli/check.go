@@ -96,7 +96,10 @@ func (a *App) check(args []string) error {
 	if a.validate() != nil {
 		result = errFailed
 	}
-	if a.checkGo() != nil {
+	if err := a.checkGo(); err != nil {
+		if !errors.Is(err, errFailed) {
+			a.fail("%s", err)
+		}
 		result = errFailed
 	}
 	if len(suites) > 0 {
@@ -121,7 +124,10 @@ func (a *App) checkGo() error {
 	var result error
 	cmd := exec.Command("gofmt", "-l", "cmd", "internal")
 	cmd.Dir = a.Root
-	if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
+	if out, err := cmd.CombinedOutput(); err != nil {
+		a.fail("gofmt: %s\n%s", err, strings.TrimSpace(string(out)))
+		result = errFailed
+	} else if len(out) > 0 {
 		a.fail("gofmt: these files need formatting (run: gofmt -w cmd internal)\n%s", strings.TrimSpace(string(out)))
 		result = errFailed
 	}
