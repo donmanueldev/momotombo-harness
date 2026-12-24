@@ -30,8 +30,8 @@ harness install                            harness init
 ~/.claude + ~/.codex + ~/.agents           AGENTS.md (= CLAUDE.md): commands + docs map
   · global instructions (one file)         docs/: conventions that grow with every correction
   · momotombo-mode: playbooks + principles codely-doc-create, pinned in skills-lock.json
-  · 7 subagents, routed by model
-  · git-conventions, /commit, /open-pr, no-comments
+  · 6 subagents, routed by model
+  · git-conventions, /commit, /open-pr
   · guard hook, format-on-edit, quality gate (strict mode only), loop hook, stall watcher, Codex rules
   · status line, settings
 ```
@@ -116,7 +116,6 @@ One table drives both tools (`global/AGENTS.md`):
 | `reviewer` | sonnet | session model, medium | failures in behavior, security, or requirements, before a PR (read-only) |
 | `security-reviewer` | opus | session model, high | authz, injection, secrets, payments, uploads |
 | `design-critic` | opus | session model, high | critique of new or redesigned screens, from screenshots |
-| `comment-sicko` | sonnet | session model, medium | comments that don't earn their place (via `no-comments`) |
 | `worker` | opus | session model, high | independent code tasks run in parallel |
 
 Claude picks agents from their descriptions. Codex spawns them when the instructions say so.
@@ -183,7 +182,7 @@ Each task in `tests/evals/tasks/` runs headless in its own throwaway worktree. A
 ## Credits
 
 - [Laravel Boost](https://laravel.com/docs/boost) owns Laravel conventions, skills, docs search, and project rules in Laravel projects; the harness adds only what Boost doesn't cover.
-- [pstack](https://github.com/cursor/plugins/tree/main/pstack) by poteto (MIT): `momotombo-mode`, its principles, `no-comments`, and `comment-sicko` are adapted from it.
-- [agent-skills](https://github.com/addyosmani/agent-skills) by Addy Osmani (MIT): the `never-lower-the-bar` and `make-it-observable` principles and the expand/contract migration rule are adapted from it.
+- [pstack](https://github.com/cursor/plugins/tree/main/pstack) by poteto (MIT): `momotombo-mode` and its principles are adapted from it.
+- [agent-skills](https://github.com/addyosmani/agent-skills) by Addy Osmani (MIT): the never-lower-the-bar rule, the logging lens in `production-ready`, and the expand/contract migration rule are adapted from it.
 - Full license notices for both are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - [Codely's agent-harness](https://github.com/CodelyTV/agent-harness) inspired this project. `harness init` installs their `codely-doc-create` skill by reference.
