@@ -13,6 +13,14 @@ CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 AGENTS_HOME="$HOME/.agents"
 # Old checkout paths whose dangling links install may prune (space-separated). Empty by default.
 LEGACY_DIRS="${HARNESS_LEGACY_DIRS:-}"
+# Hooks that older versions wired into settings.json and hooks.json. install removes their entries.
+RETIRED_HOOKS=(comment-guard.sh)
+# Skills and plugins that older versions installed for every project. They may be in use, so
+# install and doctor only print the command that removes them.
+RETIRED_SKILLS=(emil-design-eng apple-design write-swift kotlin-tooling-java-to-kotlin appllama-app-design-skill appllama-usage)
+RETIRED_PLUGINS=(expo@claude-plugins-official skills@swmansion)
+# "strict" turns the quality gate on; anything else, or no file, is light. The gate reads it too.
+MODE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/momotombo-harness/mode"
 
 DRY_RUN=false
 FORCE=false
@@ -217,7 +225,7 @@ merge_json() {
             invalid) warn "$(pretty "$dest") is not valid JSON; left unchanged"; return 0 ;;
         esac
     fi
-    local merged script scripts=()
+    local merged script scripts=("${RETIRED_HOOKS[@]}")
     for script in "$HARNESS_DIR"/global/hooks/*; do
         [ -f "$script" ] && scripts+=("$(basename "$script")")
     done
@@ -236,7 +244,7 @@ merge_json() {
         | if (.hooks | type) == "object" then .hooks |= with_entries(select(.value != [])) else . end
         | reduce ("allow", "ask", "deny") as $k (.;
             (($cur.permissions[$k] // []) + ($r.permissions[$k] // []) | unique) as $list
-            | if ($list | length) > 0 then .permissions[$k] = $list else . end)' --args ${scripts[@]+"${scripts[@]}"})
+            | if ($list | length) > 0 then .permissions[$k] = $list else . end)' --args "${scripts[@]}")
     if [ ! -L "$dest" ] && [ -f "$dest" ] && [ "$(jq -S . <<<"$merged")" = "$(jq -S . "$dest")" ]; then
         return 0
     fi
@@ -289,6 +297,21 @@ install_skill_packs() {
     done < <(pack_gaps)
 }
 
+report_retired() {
+    local name old=()
+    for name in "${RETIRED_SKILLS[@]}"; do
+        if [ -f "$AGENTS_HOME/skills/$name/SKILL.md" ] || [ -f "$CLAUDE_HOME/skills/$name/SKILL.md" ]; then old+=("$name"); fi
+    done
+    if [ ${#old[@]} -gt 0 ]; then
+        warn "no longer global: ${old[*]}. Run 'harness init' in your Expo and iOS projects, then: npx skills@1.8.1 remove -g ${old[*]} -y"
+    fi
+    for name in "${RETIRED_PLUGINS[@]}"; do
+        if jq -e --arg p "$name" '.enabledPlugins[$p] == true' "$CLAUDE_HOME/settings.json" >/dev/null 2>&1; then
+            warn "no longer global: plugin $name. Run 'harness init' in your Expo projects, then: claude plugin disable $name --scope user"
+        fi
+    done
+}
+
 # ----------------------------------------------------------------- commands
 
 cmd_install() {
@@ -318,10 +341,38 @@ cmd_install() {
         [ -n "$link" ] || continue
         if $DRY_RUN; then dry "would remove broken link $(pretty "$link")"; else rm "$link"; ok "removed broken link $(pretty "$link")"; fi
     done < <(stale_links)
+    report_retired
 
     $DRY_RUN || report_backup
     echo ""
-    $DRY_RUN && echo "Run without --dry-run to apply." || echo "Done. Run 'harness doctor' to check the setup."
+    if $DRY_RUN; then echo "Run without --dry-run to apply."; return 0; fi
+    echo "Mode: $(current_mode) (change it with: harness mode light|strict)"
+    echo "Done. Run 'harness doctor' to check the setup."
+}
+
+current_mode() {
+    if [ "$(cat "$MODE_FILE" 2>/dev/null)" = strict ]; then echo strict; else echo light; fi
+}
+
+cmd_mode() {
+    case "${1:-status}" in
+        light|strict)
+            mkdir -p "$(dirname "$MODE_FILE")"
+            echo "$1" > "$MODE_FILE"
+            cmd_mode status ;;
+        status)
+            case "$(current_mode)" in
+                light) echo "light: the quality gate is off; the guard hooks still block real damage" ;;
+                strict) echo "strict: the quality gate runs the project's fast check when the agent stops, up to 2 rounds" ;;
+            esac
+            case "${MOMOTOMBO_GATE:-}" in
+                "") ;;
+                off) echo "MOMOTOMBO_GATE=off is set and wins: the quality gate is off" ;;
+                *) echo "MOMOTOMBO_GATE=$MOMOTOMBO_GATE is set and wins: the quality gate is on" ;;
+            esac ;;
+        -h|--help|help) cmd_help ;;
+        *) die "unknown mode: $1 (use light, strict, or status)" ;;
+    esac
 }
 
 cmd_status() {
@@ -380,16 +431,25 @@ cmd_doctor() {
         fi
     done <<'EOF'
 PreToolUse|guard-bash.sh|guard hook
-PostToolUse|comment-guard.sh|comment guard
 PostToolUse|format-on-edit.sh|format-on-edit hook
 Stop|loop-stop.sh|loop hook
 Stop|quality-gate.sh|quality gate
 SessionStart|quality-gate.sh|quality gate snapshot
 EOF
+    local file
+    for file in "$CLAUDE_HOME/settings.json" "$CODEX_HOME/hooks.json"; do
+        for script in "${RETIRED_HOOKS[@]}"; do
+            if grep -qsF "$script" "$file"; then
+                fail "$(pretty "$file") still runs $script, which no longer exists (run: harness install)"; status=1
+            fi
+        done
+    done
+    ok "mode $(cmd_mode status)"
     local repo missing
     while IFS=$'\t' read -r repo missing; do
         if [ -n "${missing// /}" ]; then warn "skills from $repo missing: $missing(run: harness install)"; else ok "skills from $repo"; fi
     done < <(pack_gaps)
+    report_retired
     if ! codex_installed; then
         skip "Codex not installed; its links and guard hook are skipped"
     elif [ -f "$HARNESS_DIR/global/codex/hooks.json" ]; then
@@ -559,18 +619,18 @@ render_agents_md() {
     echo "## Commands"
     echo ""
     if [ -n "$check" ]; then
-        echo "**Check:** \`$check\` runs every check (tests, types, lint, format). Run it before committing."
+        echo "**Check:** \`$check\` runs every check (tests, types, lint, format). Run it once, before the PR."
     else
-        echo "**Check:** TODO: add one \`check\` script (in composer.json or package.json) that runs the tests, types, lint, and format, and name it here. Agents run it before committing."
+        echo "**Check:** TODO: add one \`check\` script (in composer.json or package.json) that runs the tests, types, lint, and format, and name it here. Agents run it once, before the PR."
     fi
     local fast
     fast=$(check_line "$dir" check:fast)
     if [ -n "$fast" ]; then
         echo ""
-        echo "**Fast check:** \`$fast\` runs the quick checks on what changed. Run it while working."
+        echo "**Fast check:** \`$fast\` runs the analysis and tests for what changed. Run it while working."
     else
         echo ""
-        echo "**Fast check:** TODO: name the quick check from this stack's kitchen (momotombo-mode), written as a command in backticks. The quality gate runs it when an agent stops."
+        echo "**Fast check:** TODO: name the quick check from this stack's kitchen (momotombo-mode), written as a command in backticks. In strict mode the quality gate runs it when an agent stops."
     fi
     echo ""
     echo "The individual commands. Keep them in sync with the real scripts."
@@ -623,6 +683,39 @@ EOF
         echo "The docs map lives in \`.ai/guidelines/docs-map.md\`. Laravel Boost adds it to this file."
     else
         docs_map "$dir"
+    fi
+}
+
+# Skills and plugins for the project's stacks, installed in the project for the whole team.
+install_stack_skills() {
+    local dir="$1" stacks="$2" stack repo skill args missing
+    local -a words
+    while read -r -a words || [ "${#words[@]}" -gt 0 ]; do
+        [ "${#words[@]}" -gt 2 ] || continue
+        stack="${words[0]}" repo="${words[1]}"
+        case " $stacks " in *" $stack "*) ;; *) continue ;; esac
+        args=() missing=""
+        for skill in "${words[@]:2}"; do
+            [ -f "$dir/.agents/skills/$skill/SKILL.md" ] || { args+=(--skill "$skill"); missing="$missing $skill"; }
+        done
+        [ -n "$missing" ] || continue
+        if $DRY_RUN; then dry "would add $stack skills:$missing"
+        elif ! command -v npx >/dev/null; then warn "npx not found; skipped $stack skills:$missing"
+        elif (cd "$dir" && npx -y skills@1.8.1 add "$repo" "${args[@]}" -a claude-code -a codex -y </dev/null >/dev/null 2>&1); then ok "$stack skills:$missing"
+        else warn "$stack skills failed to install (network?):$missing; re-run harness init later"
+        fi
+    done < "$HARNESS_DIR/project/skill-packs.txt"
+
+    case " $stacks " in *" expo "*) ;; *) return 0 ;; esac
+    if $DRY_RUN; then dry "would install the Claude plugins expo and skills@swmansion in the project"; return 0; fi
+    if ! command -v claude >/dev/null; then skip "Claude Code not found; its Expo plugins were skipped"; return 0; fi
+    # Committing the plugin only enables it; each clone installs it once, so this runs every time.
+    if (cd "$dir" && claude plugin marketplace add software-mansion-labs/skills --scope project &&
+        claude plugin install skills@swmansion --scope project &&
+        claude plugin install expo@claude-plugins-official --scope project) </dev/null >/dev/null 2>&1; then
+        ok "Claude plugins for Expo (.claude/settings.json)"
+    else
+        warn "the Expo plugins failed to install (network?); re-run harness init later"
     fi
 }
 
@@ -760,6 +853,8 @@ cmd_init() {
         fi
     fi
 
+    install_stack_skills "$dir" "$stacks"
+
     echo ""
     if $DRY_RUN; then
         echo "Run without --dry-run to apply."
@@ -817,11 +912,12 @@ routing_rows() {
 
 # Render the Codex agent for a Claude agent.
 codex_agent() {
-    local file="$1" fm name description model
+    local file="$1" fm name description model tools
     fm=$(frontmatter "$file")
     name=$(sed -n 's/^name: //p' <<<"$fm")
     description=$(sed -n 's/^description: //p' <<<"$fm")
     model=$(sed -n 's/^model: //p' <<<"$fm")
+    tools=$(sed -n 's/^tools: //p' <<<"$fm")
     echo "# Generated from global/claude/agents/$name.md by 'harness codex-agents'. Edit that file, then regenerate."
     echo "name = $(toml_string "$name")"
     echo "description = $(toml_string "$description")"
@@ -829,6 +925,8 @@ codex_agent() {
     read -r codex_model effort <<<"$(codex_tier "$model")"
     [ "$codex_model" = "-" ] || echo "model = \"$codex_model\""
     echo "model_reasoning_effort = \"$effort\""
+    # Codex has no tool list per agent, so the sandbox enforces what `tools` does in Claude.
+    [ -z "$tools" ] || [[ "$tools" =~ (Bash|Edit|Write) ]] || echo 'sandbox_mode = "read-only"'
     echo "developer_instructions = '''"
     body "$file"
     while read -r skill; do
@@ -863,9 +961,9 @@ check_suites() {
         case "$path" in
             tests/*.bats) echo "$path" ;;
             tests/evals/*) echo tests/evals.bats ;;
-            global/hooks/comment-scan.sh|global/hooks/paths.sh) printf '%s\n' tests/hooks.bats tests/gate.bats tests/evals.bats ;;
+            global/hooks/paths.sh) printf '%s\n' tests/gate.bats tests/evals.bats ;;
             global/hooks/guard-bash.sh|global/hooks/secret-paths.sh) printf '%s\n' tests/hooks.bats tests/gate.bats ;;
-            global/hooks/read-guard.sh|global/hooks/comment-guard.sh|global/claude/*) echo tests/hooks.bats ;;
+            global/hooks/read-guard.sh|global/claude/*) echo tests/hooks.bats ;;
             global/hooks/quality-gate.sh|global/hooks/format-on-edit.sh) echo tests/gate.bats ;;
             global/hooks/loop-stop.sh) printf '%s\n' tests/loop.bats tests/gate.bats ;;
             global/hooks/stall-watch.sh) echo tests/stall-watch.bats ;;
@@ -912,6 +1010,11 @@ cmd_check() {
     return $status
 }
 
+user_only_skill() {
+    local file="$HARNESS_DIR/skills/$1/SKILL.md"
+    [ -f "$file" ] && grep -q '^disable-model-invocation: true$' < <(frontmatter "$file")
+}
+
 cmd_validate() {
     local errors=0 file dir name fm
     for dir in "$HARNESS_DIR"/skills/*/; do
@@ -924,6 +1027,9 @@ cmd_validate() {
         grep -q '^license: .' <<<"$fm" || { fail "skills/$name: missing 'license'"; errors=$((errors + 1)); }
         awk '/^metadata:/{on=1; next} on && /^  version: ([0-9]+\.[0-9]+\.[0-9]+|"[0-9]+\.[0-9]+\.[0-9]+")$/{found=1} /^[^ ]/{on=0} END{exit !found}' <<<"$fm" ||
             { fail "skills/$name: missing 'metadata.version' (semver)"; errors=$((errors + 1)); }
+        if user_only_skill "$name" && ! grep -qs '^  allow_implicit_invocation: false$' "$dir/agents/openai.yaml"; then
+            fail "skills/$name: only the user starts it in Claude; say the same for Codex in agents/openai.yaml"; errors=$((errors + 1))
+        fi
     done
     local mode="$HARNESS_DIR/skills/momotombo-mode" ref
     if [ -f "$mode/SKILL.md" ]; then
@@ -948,6 +1054,10 @@ cmd_validate() {
             [ -n "$skill" ] || continue
             [ -f "$HARNESS_DIR/skills/$skill/SKILL.md" ] ||
                 { fail "claude agent $name: preloads missing skill '$skill'"; errors=$((errors + 1)); }
+            # Claude Code can't preload a skill only the user may start: the agent would run without it.
+            if user_only_skill "$skill"; then
+                fail "claude agent $name: preloads '$skill', which has disable-model-invocation"; errors=$((errors + 1))
+            fi
         done < <(preloaded_skills "$fm")
     done
     for file in "$HARNESS_DIR"/global/codex/agents/*.toml; do
@@ -1024,11 +1134,14 @@ Global layer (this machine):
   harness status                          Show what is installed, missing, or broken
   harness doctor                          Check tools, links, and hooks
   harness undo [--dry-run] [--yes]        Restore the files replaced by the last install
+  harness mode light|strict|status        light (default): no quality gate. strict: the gate runs the
+                                          fast check when the agent stops, up to 2 rounds.
+                                          MOMOTOMBO_GATE=on|off wins over the mode
 
 Project layer (a product repository):
   harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-codely] [--dry-run]
-                                          Add AGENTS.md, docs/ conventions, and the Codely
-                                          doc skill. Never overwrites.
+                                          Add AGENTS.md, docs/ conventions, the Codely doc
+                                          skill, and the stack's skills. Never overwrites.
   harness loop start --max N --done "<command>" "<goal>"
                                           Keep the agent working until <command> passes or N rounds
   harness loop status | stop              Show or end the loop of the current repository
@@ -1101,6 +1214,10 @@ main() {
     [ $# -gt 0 ] && shift
     if [ "$command" = loop ]; then cmd_loop "$@"; return; fi
     if [ "$command" = check ]; then cmd_check "$@"; return; fi
+    if [ "$command" = mode ]; then
+        [ $# -le 1 ] || die "unexpected argument: $2 (usage: harness mode light|strict|status)"
+        cmd_mode "$@"; return
+    fi
     while [ $# -gt 0 ]; do
         case "$1" in
             -n|--dry-run) DRY_RUN=true ;;

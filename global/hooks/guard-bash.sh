@@ -186,6 +186,9 @@ normalize() {
         -e 's/\$\{?IFS\}?/ /g' \
         -e 's/\$\{HOME\}/$HOME/g' \
         -e 's/\$\{PWD\}|\$PWD|\$\(pwd( -[LP])?\)|`pwd( -[LP])?`/./g' \
+        -e 's/(^|[[:space:];])[0-9]+([<>])/\1\2/g' \
+        -e 's/[<>]+&[[:space:]]*[0-9-]+/ /g' \
+        -e 's/&>+|>+[&|]/>/g' \
         -e 's/<<<|<<-?[[:space:]]*[^[:space:];|&<>()]*/ /g' \
         -e 's/(\&\&|\|\||\||;|\$\(|[()`&])/;/g' \
         -e 's/(^|[[:space:];])[{}]([[:space:];]|$)/\1;\2/g' \
@@ -206,9 +209,9 @@ if [ -n "$code_body" ]; then
     code_flat=$(tr "\n\"'" ' ' <<<"$code_words" | normalize)
 fi
 
-# Sets resolved to the directory a cd (or git -C) into target lands in, the way cd's logical paths
-# work, without forking: the guard runs before every command.
-resolve_dir() {
+# Sets absolute to target as seen from base, the way cd's logical paths work, without forking: the
+# guard runs before every command.
+absolute_path() {
     local base=$1 target=$2 part out=""
     local parts=()
     target=${target/#\~/$HOME}
@@ -216,7 +219,6 @@ resolve_dir() {
     target=${target//$'\002'/(}
     target=${target//$'\003'/)}
     [[ "$target" = /* ]] || target="$base/$target"
-    [ -f "$target" ] && target=${target%/*}
     IFS=/ read -ra parts <<<"$target"
     for part in ${parts[@]+"${parts[@]}"}; do
         case "$part" in
@@ -225,35 +227,103 @@ resolve_dir() {
             *) out="$out/$part" ;;
         esac
     done
-    target=${out:-/}
-    if [ -d "$target" ]; then resolved=$target; else resolved=$base; fi
+    absolute=${out:-/}
 }
 
+# Sets resolved to the directory a cd (or git -C) into target lands in.
+resolve_dir() {
+    absolute_path "$1" "$2"
+    [ -n "$new_worktree" ] && [[ "$absolute/" == "$new_worktree"/* ]] && { resolved=$absolute; return; }
+    [ -f "$absolute" ] && absolute=${absolute%/*}
+    if [ -d "$absolute" ]; then resolved=$absolute; else resolved=$1; fi
+}
+
+repo_root() { git -C "$1" rev-parse --show-toplevel 2>/dev/null || echo "$1"; }
+
 # A `git checkout/switch <branch>` earlier in the same command changes the branch later commits land on.
+# A worktree added earlier in it doesn't exist yet, so its directory and branch are remembered.
 branch_of() {
-    if [ -n "$switched_repo" ] && [ "$1" = "$switched_repo" ]; then
+    if [ -n "$new_worktree" ] && [[ "$1/" == "$new_worktree"/* ]]; then
+        echo "$new_worktree_branch"
+    elif [ -n "$switched_repo" ] && [ "$(repo_root "$1")" = "$switched_repo" ]; then
         echo "$switched_branch"
     else
         git -C "$1" branch --show-current 2>/dev/null
     fi
 }
 
-is_protected() { case "${1#refs/heads/}" in main | master | develop) return 0 ;; esac; return 1; }
+# main never takes local commits or merges. develop takes them, but nothing pushes to it, rewrites it,
+# or deletes it.
+is_main() { case "${1#refs/heads/}" in main | master) return 0 ;; esac; return 1; }
+is_protected() { is_main "$1" || [ "${1#refs/heads/}" = develop ]; }
 
 # Sets cur to the branch a git command lands on, checking the repository and any --git-dir,
-# --work-tree, or GIT_DIR one; succeeds when either is protected.
+# --work-tree, or GIT_DIR one; succeeds when either passes the test ($1, default is_protected).
 on_protected() {
     local r
     cur=""
     for r in "$repo" ${alt:+"$alt"}; do
         cur=$(branch_of "$r")
-        is_protected "$cur" && return 0
+        "${1:-is_protected}" "$cur" && return 0
     done
     return 1
 }
 
-protect_branch() {
-    on_protected && block "$1 directly on '$cur'; create a feature/bugfix branch first"
+protect_main() {
+    on_protected is_main && block "$1 directly on '$cur'; create a feature/bugfix branch first"
+    return 0
+}
+
+# In the same command as the clean: what splits, expands, or hides an argument from this parser.
+clean_hides_re=$'clean([^;&|\n]|>&|&>|>\\|)*([(`\\\\]|<<<|\\$\')'
+plain_path_re='^(~/)?[[:alnum:]_./@+%,=-]+$'
+lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
+
+# git clean -f may delete one named path inside the repository, never the whole tree or a path the
+# guard can't resolve.
+check_clean() {
+    local t root force=0 dry=0 value=0 endopts=0
+    local paths=()
+    for t in "$@"; do
+        if [ $value -eq 1 ]; then value=0; continue; fi
+        if [ $endopts -eq 1 ]; then paths+=("$t"); continue; fi
+        case "$t" in
+            --) endopts=1 ;;
+            --*) long_opt "$t" --force 3 && force=$((force + 1))
+                long_opt "$t" --dry-run 3 && dry=1
+                [[ "$t" != *=* ]] && long_opt "$t" --exclude 3 && value=1 ;;
+            -*) short_opt "$t" f e && force=$((force + 1))
+                [[ "${t%%e*}" == *f*f* ]] && force=2
+                short_opt "$t" n e && dry=1
+                [[ "$t" == *e* && -z "${t#*e}" ]] && value=1 ;;
+            *) paths+=("$t") ;;
+        esac
+    done
+    [ $force -gt 0 ] && [ $dry -eq 0 ] || return 0
+    [ $force -eq 1 ] || block "git clean -ff also deletes nested repositories and worktrees"
+    if [ ${#paths[@]} -eq 0 ] || [ "${xargs_seen:-0}" -eq 1 ] || [ -n "$alt" ]; then
+        block "git clean -f without a path deletes every untracked file; name the path to clean"
+    fi
+    if [[ ! "$command" =~ clean[[:space:]] || "$command" =~ $clean_hides_re ]]; then
+        block "git clean -f with a substitution, a here-string, parentheses, or escapes hides what it deletes; name the path plainly"
+    fi
+    root=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || root=""
+    for t in "${paths[@]}"; do
+        [[ "$t" != Q && "$t" =~ $plain_path_re ]] ||
+            block "git clean -f only takes plain literal paths (no spaces, globs, or variables)"
+        while [[ "$t" == */ ]]; do t=${t%/}; done
+        # Judged by name, not only by where it resolves: a cd in a subshell can leave $dir wrong.
+        case "/$t" in
+            */. | */.. | /) block "git clean -f needs the name of the path to clean, not . or .." ;;
+            */../*) [ "$(lower "${t##*/}")" != "$(lower "${root##*/}")" ] || block "git clean -f on $t can be the repository itself" ;;
+        esac
+        absolute_path "$repo" "$t"
+        # git prints the physical root; the working directory may reach it through a symlink.
+        t=${absolute##*/}
+        absolute=$(cd "${absolute%/*}/" 2>/dev/null && pwd -P)/$t
+        [ -n "$root" ] && [[ "$absolute" == "$root"/?* ]] ||
+            block "git clean -f only takes a path inside the repository, not the repository itself"
+    done
     return 0
 }
 
@@ -477,17 +547,7 @@ check_git() {
             for t in "$@"; do long_opt "$t" --hard && block "git reset --hard discards uncommitted work"; done
             ;;
         clean)
-            local force=0 dry=0
-            for t in "$@"; do
-                case "$t" in
-                    --*) long_opt "$t" --force && force=1
-                        long_opt "$t" --dry-run && dry=1 ;;
-                    -*) short_opt "$t" f e && force=1
-                        short_opt "$t" n e && dry=1 ;;
-                esac
-            done
-            [ $force -eq 1 ] && [ $dry -eq 0 ] && block "git clean -f deletes untracked files"
-            ;;
+            check_clean "$@" ;;
         commit)
             local value=0
             for t in "$@"; do
@@ -502,7 +562,7 @@ check_git() {
                         fi ;;
                 esac
             done
-            protect_branch "committing" ;;
+            protect_main "committing" ;;
         merge)
             local ff_only=0
             for t in "$@"; do
@@ -511,12 +571,12 @@ check_git() {
                     --ff-only) ff_only=1 ;;
                 esac
             done
-            [ $ff_only -eq 1 ] || protect_branch "merging" ;;
+            [ $ff_only -eq 1 ] || protect_main "merging" ;;
         cherry-pick | revert | am)
             for t in "$@"; do case "$t" in --abort | --quit | --skip) return 0 ;; esac; done
-            protect_branch "running git $sub" ;;
+            protect_main "running git $sub" ;;
         pull)
-            on_protected || return 0
+            on_protected is_main || return 0
             local value=0 n=0
             for t in "$@"; do
                 if [ $value -eq 1 ]; then value=0; continue; fi
@@ -535,7 +595,7 @@ check_git() {
             for t in "$@"; do
                 case "$t" in --abort | --quit | --continue | --skip | --edit-todo | --show-current-patch) return 0 ;; esac
             done
-            protect_branch "rebasing"
+            on_protected && block "rebasing '$cur' rewrites a protected branch; rebase a feature branch instead"
             for t in "$@"; do
                 if [ $value -eq 1 ]; then value=0; continue; fi
                 case "$t" in
@@ -558,7 +618,7 @@ check_git() {
             { [ $worktree -eq 1 ] || [ $staged -eq 0 ]; } && [ $all -eq 1 ] && block "git restore . discards every uncommitted change"
             ;;
         checkout | switch)
-            local new="" want="" flag="" track=0 files=0 r=${alt:-$repo}
+            local new="" want="" flag="" track=0 endopts=0 files=0 r=${alt:-$repo}
             local pos=()
             for t in "$@"; do
                 if [ -n "$want" ]; then
@@ -567,8 +627,11 @@ check_git() {
                     want=""; continue
                 fi
                 case "$t" in . | ./ | :/) [ "$sub" = checkout ] && block "git checkout . discards every uncommitted change" ;; esac
-                [ "$t" = "--" ] && { files=1; continue; }
-                [ $files -eq 1 ] && continue
+                if [ $endopts -eq 1 ]; then
+                    if [ "$sub" = switch ]; then pos+=("$t"); else files=1; fi
+                    continue
+                fi
+                [ "$t" = "--" ] && { endopts=1; continue; }
                 case "$t" in
                     -b | -c | --orphan | --create) want=new; flag=$t ;;
                     -B | -C | --force-create) want=force; flag=$t ;;
@@ -592,15 +655,38 @@ check_git() {
                 fi
             fi
             if [ -n "$new" ]; then
-                switched_repo=$r
+                switched_repo=$(repo_root "$r")
                 switched_branch=$new
             fi
+            ;;
+        worktree)
+            [ "${1:-}" = add ] || return 0
+            shift
+            local pos=() want="" new="" detach=0
+            for t in "$@"; do
+                if [ -n "$want" ]; then
+                    [ "$want" = new ] && new=$t
+                    want=""; continue
+                fi
+                case "$t" in
+                    -b | -B) want=new ;;
+                    --reason) want=skip ;;
+                    -d | --detach) detach=1 ;;
+                    -*) ;;
+                    *) pos+=("$t") ;;
+                esac
+            done
+            [ ${#pos[@]} -gt 0 ] || return 0
+            absolute_path "$repo" "${pos[0]}"
+            new_worktree=$absolute
+            [ -n "$new" ] || new=${pos[1]:-${absolute##*/}}
+            [ $detach -eq 1 ] || new_worktree_branch=${new#refs/heads/}
             ;;
         symbolic-ref)
             local pos=()
             for t in "$@"; do [[ "$t" == -* ]] || pos+=("$t"); done
             if [ ${#pos[@]} -ge 2 ] && [ "${pos[0]}" = HEAD ]; then
-                switched_repo=${alt:-$repo}
+                switched_repo=$(repo_root "${alt:-$repo}")
                 switched_branch=${pos[1]#refs/heads/}
             fi
             ;;
@@ -880,6 +966,8 @@ scan() {
     skip_hooks_env=""
     switched_repo=""
     switched_branch=""
+    new_worktree=""
+    new_worktree_branch=""
     IFS=';' read -ra segments <<<"$1"
     for segment in ${segments[@]+"${segments[@]}"}; do
         read -ra toks <<<"$segment"

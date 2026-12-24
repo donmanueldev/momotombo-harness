@@ -2,20 +2,7 @@
 
 Verified against docs.expo.dev for SDK 58 (React Native 0.88) in November 2026: the React Compiler, ESLint, unit testing, typed routes, environment variables, CNG, and MCP guides. Check the docs for the project's SDK before changing this setup.
 
-The Expo plugin skills own the how-to of routing (`expo-router`), native UI (`expo-native-ui`, `expo-ui`), animation (`expo-animation`), data fetching (`expo-data-fetching`), native modules (`expo-module`), builds and updates (`eas-*`), and upgrades (`expo-upgrade`). Software Mansion's `react-native-best-practices` owns performance and its libraries (Reanimated, Gesture Handler, Screens). Use those skills; this kitchen only sets up what rejects bad code.
-
-## Tools
-
-| Tool | Catches |
-|---|---|
-| React Compiler | memoizes for you; no manual `useMemo`, `useCallback`, `memo` |
-| `eslint-config-expo` (via `npx expo lint`) | Expo and React rules; on SDK 55 and later it includes the React Compiler rules |
-| `eslint-plugin-react-you-might-not-need-an-effect` (`strict`) | effects used for derived state, event logic, chained updates |
-| TypeScript `strict` + typed routes | untyped code and links to routes that don't exist |
-| `npx expo install --check`, `npx expo-doctor` | dependency versions that don't match the SDK, broken project config |
-| knip | unused files, exports, types, and dependencies |
-| jscpd | copy-pasted blocks |
-| Jest (`jest-expo`) | behavior |
+`harness init` installs the Expo and Software Mansion plugins and the Appllama skills in the project. The Expo plugin skills own the how-to of routing (`expo-router`), native UI (`expo-native-ui`, `expo-ui`), animation (`expo-animation`), data fetching (`expo-data-fetching`), native modules (`expo-module`), builds and updates (`eas-*`), and upgrades (`expo-upgrade`). Software Mansion's `react-native-best-practices` owns performance and its libraries (Reanimated, Gesture Handler, Screens). Use those skills; this kitchen only sets up what rejects bad code.
 
 ## Setup
 
@@ -28,8 +15,9 @@ The Expo plugin skills own the how-to of routing (`expo-router`), native UI (`ex
 7. Scripts in `package.json`:
    ```json
    "check": "tsc --noEmit && expo lint -- --max-warnings 0 && knip && jscpd && expo install --check && npx expo-doctor && jest && npm audit --omit=dev",
-   "check:fast": "tsc --noEmit && expo lint -- --max-warnings 0 && jest --onlyChanged --passWithNoTests"
+   "check:fast": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsbuildinfo && expo lint -- --max-warnings 0 && jest --onlyChanged --passWithNoTests"
    ```
+   `expo lint` caches, so it re-lints only changed files.
 8. Native folders: with Continuous Native Generation, keep `/ios` and `/android` in `.gitignore` and regenerate them with `npx expo prebuild --clean`.
 9. Environment variables: read them only as `process.env.EXPO_PUBLIC_NAME` (static dot access; destructuring and `process.env['NAME']` are not inlined). Git-ignore `.env.local`. `EXPO_PUBLIC_*` values ship in the bundle: never secrets.
 10. Verify on a simulator, not only in tests: `npx expo run:ios` (or `run:android`), then drive the changed flow with argent (`argent-metro-debugger`, `argent-ui-testing`) and save it as an e2e test with `argent-create-e2e`. Native module code (`modules/<name>/android`, `ios`) also follows `kitchens/android.md` and `kitchens/ios.md`.

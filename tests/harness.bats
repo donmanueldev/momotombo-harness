@@ -364,6 +364,45 @@ snapshot() {
     [[ "$output" != *"git-ops"*"drift"* ]] || { echo "$output"; return 1; }
 }
 
+@test "codex-agents gives a read-only sandbox to the agents whose tools can only read" {
+    printf -- '---\nname: git-ops\ndescription: Git\ntools: Read, Grep, Glob\nmodel: haiku\n---\nBody\n' > "$REPO/global/claude/agents/git-ops.md"
+    harness codex-agents
+    grep -q '^sandbox_mode = "read-only"$' "$REPO/global/codex/agents/git-ops.toml" || return 1
+    printf -- '---\nname: git-ops\ndescription: Git\ntools: Read, Bash\nmodel: haiku\n---\nBody\n' > "$REPO/global/claude/agents/git-ops.md"
+    harness codex-agents
+    ! grep -q '^sandbox_mode' "$REPO/global/codex/agents/git-ops.toml" || return 1
+}
+
+@test "validate rejects an agent that preloads a skill only the user may start" {
+    printf -- '---\nname: demo\ndescription: Demo skill\ndisable-model-invocation: true\nlicense: MIT\nmetadata:\n  version: "1.0.0"\n---\nBody\n' > "$REPO/skills/demo/SKILL.md"
+    run harness validate
+    [[ "$status" -ne 0 && "$output" == *"skills/demo"*"agents/openai.yaml"* ]] || { echo "$output"; return 1; }
+    mkdir -p "$REPO/skills/demo/agents"
+    printf 'policy:\n  allow_implicit_invocation: false\n' > "$REPO/skills/demo/agents/openai.yaml"
+    run harness validate
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    printf -- '---\nname: git-ops\ndescription: Git\nmodel: haiku\nskills:\n  - demo\n---\nBody\n' > "$REPO/global/claude/agents/git-ops.md"
+    harness codex-agents
+    run harness validate
+    [[ "$status" -ne 0 && "$output" == *"git-ops: preloads 'demo', which has disable-model-invocation"* ]] || { echo "$output"; return 1; }
+}
+
+@test "only the user starts commit and open-pr, and git-ops still gets git-conventions" {
+    for skill in commit open-pr; do
+        grep -q '^disable-model-invocation: true$' "$PROJECT_DIR/skills/$skill/SKILL.md" || return 1
+        grep -q '^agent: git-ops$' "$PROJECT_DIR/skills/$skill/SKILL.md" || return 1
+        grep -q '^  allow_implicit_invocation: false$' "$PROJECT_DIR/skills/$skill/agents/openai.yaml" || return 1
+    done
+    ! grep -q '^disable-model-invocation' "$PROJECT_DIR/skills/git-conventions/SKILL.md" || return 1
+    grep -q '^  - git-conventions$' "$PROJECT_DIR/global/claude/agents/git-ops.md" || return 1
+    grep -q 'Conventional Commits in English' "$PROJECT_DIR/global/codex/agents/git-ops.toml" || return 1
+}
+
+@test "the reviewer can only read, in Claude and in Codex" {
+    grep -q '^tools: Read, Grep, Glob$' "$PROJECT_DIR/global/claude/agents/reviewer.md" || return 1
+    grep -q '^sandbox_mode = "read-only"$' "$PROJECT_DIR/global/codex/agents/reviewer.toml" || return 1
+}
+
 @test "codex-agents removes generated agents whose Claude agent is gone and keeps hand-written ones" {
     printf -- '---\nname: planner\ndescription: Plan\nmodel: opus\n---\nBody\n' > "$REPO/global/claude/agents/planner.md"
     harness codex-agents
@@ -578,6 +617,23 @@ snapshot() {
     grep -q -- "--skill beta" "$TEST_TMP/npx-calls" && ! grep -q -- "--skill alpha" "$TEST_TMP/npx-calls" || return 1
 }
 
+@test "install names the skills and plugins that stopped being global and leaves them in place" {
+    harness install
+    run harness doctor
+    [[ "$output" != *"no longer global"* ]] || { echo "$output"; return 1; }
+
+    mkdir -p "$HOME/.agents/skills/write-swift"
+    echo x > "$HOME/.agents/skills/write-swift/SKILL.md"
+    jq '.enabledPlugins = {"expo@claude-plugins-official": true, "mine@me": true}' "$HOME/.claude/settings.json" > "$TEST_TMP/s.json"
+    cp "$TEST_TMP/s.json" "$HOME/.claude/settings.json"
+    for command in install doctor; do
+        run harness "$command"
+        [[ "$output" == *"harness init' in your Expo and iOS projects, then: npx skills@1.8.1 remove -g write-swift -y"* && "$output" == *"claude plugin disable expo@claude-plugins-official --scope user"* && "$output" != *"mine@me"* ]] || { echo "$output"; return 1; }
+    done
+    [[ -f "$HOME/.agents/skills/write-swift/SKILL.md" ]] || return 1
+    jq -e '.enabledPlugins | length == 2' "$HOME/.claude/settings.json" >/dev/null || return 1
+}
+
 @test "check --fast --list picks the suites that cover the changed files" {
     git -C "$REPO" init -q
     mkdir -p "$REPO/tests"
@@ -617,4 +673,46 @@ snapshot() {
     [[ "$status" -eq 0 && "$output" == *"harness check [--fast] [--list]"* ]] || { echo "$output"; return 1; }
     run harness loop --help
     [[ "$status" -eq 0 && "$output" == *"harness loop start"* ]] || { echo "$output"; return 1; }
+}
+
+@test "mode is light by default, switches, and shows when MOMOTOMBO_GATE overrides it" {
+    unset MOMOTOMBO_GATE
+    run harness mode
+    [[ "$status" -eq 0 && "$output" == "light: "* ]] || { echo "$output"; return 1; }
+    run harness mode strict
+    [[ "$status" -eq 0 && "$output" == "strict: "* ]] || { echo "$output"; return 1; }
+    [[ "$(cat "$HOME/.local/state/momotombo-harness/mode")" == strict ]] || return 1
+    MOMOTOMBO_GATE=off run harness mode status
+    [[ "$output" == "strict: "*"MOMOTOMBO_GATE=off is set and wins"* ]] || { echo "$output"; return 1; }
+    run harness mode light
+    [[ "$output" == "light: "* ]] || { echo "$output"; return 1; }
+    run harness mode turbo
+    [[ "$status" -ne 0 && "$output" == *"unknown mode: turbo"* ]] || return 1
+    run harness mode light extra
+    [[ "$status" -ne 0 ]] || return 1
+}
+
+@test "install keeps the chosen mode and doctor reports it" {
+    harness mode strict
+    harness install
+    [[ "$(cat "$HOME/.local/state/momotombo-harness/mode")" == strict ]] || return 1
+    run harness doctor
+    [[ "$output" == *"mode strict: "* ]] || { echo "$output"; return 1; }
+}
+
+@test "install drops the retired comment guard from an existing setup, and doctor flags it until then" {
+    harness install
+    echo '{"hooks": {"PostToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "\"$HOME/.claude/hooks/comment-guard.sh\""}, {"type": "command", "command": "mine"}]}]}}' > "$HOME/.claude/settings.json"
+    echo '{"hooks": {"PostToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "bash \"$HOME/.codex/hooks/comment-guard.sh\""}]}]}}' > "$HOME/.codex/hooks.json"
+    for home in .claude .codex; do ln -s "$REPO/global/hooks/comment-guard.sh" "$HOME/$home/hooks/comment-guard.sh"; done
+    run harness doctor
+    [[ "$status" -ne 0 && "$output" == *"settings.json still runs comment-guard.sh"* && "$output" == *"hooks.json still runs comment-guard.sh"* ]] || { echo "$output"; return 1; }
+
+    run harness install
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    [[ "$(jq -c '[.hooks.PostToolUse[].hooks[].command]' "$HOME/.claude/settings.json")" == '["mine"]' ]] || return 1
+    ! grep -q comment-guard "$HOME/.codex/hooks.json" || return 1
+    [[ ! -L "$HOME/.claude/hooks/comment-guard.sh" && ! -L "$HOME/.codex/hooks/comment-guard.sh" ]] || return 1
+    run harness doctor
+    [[ "$output" != *"still runs"* ]] || { echo "$output"; return 1; }
 }

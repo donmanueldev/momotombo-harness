@@ -101,7 +101,7 @@ stop_hook() {
     run stop_hook
     [[ "$(jq -r .reason <<<"$output")" != *"same as last round"* ]] || { echo "$output"; return 1; }
     run stop_hook
-    [[ "$(jq -r .reason <<<"$output")" == *"same as last round"*"attack-the-premise"* ]] || { echo "$output"; return 1; }
+    [[ "$(jq -r .reason <<<"$output")" == *"same as last round"*"principles/quality.md"* ]] || { echo "$output"; return 1; }
     run stop_hook
     [[ "$status" -eq 0 && "$output" == *"same output 3 rounds in a row"* ]] || { echo "$output"; return 1; }
     run loop status

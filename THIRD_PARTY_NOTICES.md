@@ -5,7 +5,7 @@ Parts of this repository are adapted from the projects below, used under their M
 ## pstack
 
 Source: https://github.com/cursor/plugins/tree/main/pstack
-Used in: `skills/momotombo-mode`, `skills/no-comments`, `global/claude/agents/comment-sicko.md`.
+Used in: `skills/momotombo-mode`.
 
 ```
 MIT License
@@ -34,7 +34,7 @@ SOFTWARE.
 ## agent-skills
 
 Source: https://github.com/addyosmani/agent-skills
-Used in: `skills/momotombo-mode/principles/never-lower-the-bar.md`, `skills/momotombo-mode/principles/make-it-observable.md`, and the expand/contract section of `skills/momotombo-mode/principles/migrate-then-delete-legacy.md`.
+Used in: the never-lower-the-bar rule in `skills/momotombo-mode/principles/quality.md`, the logging lens in `skills/momotombo-mode/playbooks/production-ready.md`, and the expand/contract rule in `skills/momotombo-mode/principles/architecture.md`.
 
 ```
 MIT License

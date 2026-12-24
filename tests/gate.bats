@@ -6,6 +6,7 @@ setup() {
     TEST_TMP="$(cd "$(mktemp -d)" && pwd -P)"
     export XDG_STATE_HOME="$TEST_TMP/state"
     unset MOMOTOMBO_GATE
+    mode strict
     APP="$TEST_TMP/app"
     mkdir -p "$APP/src" "$APP/tests"
     git -C "$APP" init -q
@@ -13,6 +14,11 @@ setup() {
     echo "# app" > "$APP/README.md"
     git -C "$APP" add -A
     git -C "$APP" -c user.email=t@t -c user.name=t commit -qm init
+}
+
+mode() {
+    mkdir -p "$XDG_STATE_HOME/momotombo-harness"
+    echo "$1" > "$XDG_STATE_HOME/momotombo-harness/mode"
 }
 
 teardown() {
@@ -45,11 +51,12 @@ fake_npm() {
 }
 
 @test "gate stays silent without source changes, when turned off, and during a harness loop" {
+    fast_check 'exit 1'
     echo "more docs" >> "$APP/README.md"
     run gate
     [[ "$status" -eq 0 && -z "$output" ]] || return 1
 
-    echo "// why" >> "$APP/src/one.ts"
+    source_change
     MOMOTOMBO_GATE=off run gate
     [[ "$status" -eq 0 && -z "$output" ]] || return 1
 
@@ -58,52 +65,36 @@ fake_npm() {
     [[ "$status" -eq 0 && -z "$output" ]] || return 1
 }
 
-@test "gate catches comments in files written outside the edit tools" {
+@test "in light mode, the default, the gate neither runs the check nor blocks nor records anything" {
+    fast_check "touch $TEST_TMP/ran; exit 1"
+    source_change
+    for file in light "" garbage missing; do
+        mode "$file"
+        [ "$file" != missing ] || rm "$XDG_STATE_HOME/momotombo-harness/mode"
+        run session_start
+        [[ "$status" -eq 0 && -z "$output" ]] || { echo "$file: $output"; return 1; }
+        run gate
+        [[ "$status" -eq 0 && -z "$output" ]] || { echo "$file: $output"; return 1; }
+    done
+    [[ ! -e "$TEST_TMP/ran" && ! -e "$XDG_STATE_HOME/momotombo-harness/gate" ]] || return 1
+}
+
+@test "MOMOTOMBO_GATE wins over the mode in both directions" {
+    fast_check 'exit 1'
+    source_change
+    mode light
+    MOMOTOMBO_GATE=on run gate
+    [[ "$(jq -r .decision <<<"$output")" == block ]] || { echo "$output"; return 1; }
+    mode strict
+    MOMOTOMBO_GATE=off run gate
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "$output"; return 1; }
+}
+
+@test "gate doesn't ask about comments or missing tests, only the fast check decides" {
+    fast_check 'true'
     printf 'export const two = 2; // two\n' > "$APP/src/two.ts"
-    printf 'it("adds", () => {});\n' > "$APP/tests/two.test.ts"
     run gate
-    [[ "$(jq -r .decision <<<"$output")" == block ]] || return 1
-    [[ "$(jq -r .reason <<<"$output")" == *"src/two.ts:"*"// two"* ]] || return 1
-}
-
-@test "gate lists each added comment once, so a comment that states a constraint can stay" {
-    printf 'export const two = 2; // the API rejects 0\n' > "$APP/src/two.ts"
-    printf 'it("adds", () => {});\n' > "$APP/tests/two.test.ts"
-    run gate
-    [[ "$(jq -r .reason <<<"$output")" == *"// the API rejects 0"* ]] || { echo "$output"; return 1; }
-    run gate
-    [[ "$status" -eq 0 && -z "$output" ]] || { echo "re-flagged a kept comment: $output"; return 1; }
-
-    printf 'export const three = 3; // three\n' >> "$APP/src/two.ts"
-    run gate
-    [[ "$(jq -r .reason <<<"$output")" == *"// three"* ]] || { echo "$output"; return 1; }
-    [[ "$(jq -r .reason <<<"$output")" != *"rejects 0"* ]] || { echo "$output"; return 1; }
-}
-
-@test "gate lists every added comment in one round, however many there are" {
-    for i in $(seq 1 50); do printf 'export const v%s = %s; // note %s\n' "$i" "$i" "$i"; done > "$APP/src/many.ts"
-    printf 'it("many", () => {});\n' > "$APP/tests/many.test.ts"
-    run gate
-    [ "$(jq -r .reason <<<"$output" | grep -c '// note ')" -eq 50 ] || { echo "$output"; return 1; }
-    run gate
-    [[ "$status" -eq 0 && -z "$output" ]] || { echo "took another round: $output"; return 1; }
-}
-
-@test "gate ignores comments that were already committed" {
-    printf '// license header\nexport const one = 1;\n' > "$APP/src/one.ts"
-    git -C "$APP" -c user.email=t@t -c user.name=t commit -qam header
-    printf '// license header\nexport const one = 2;\n' > "$APP/src/one.ts"
-    printf 'it("one", () => {});\n' > "$APP/tests/one.test.ts"
-    run gate
-    [[ "$status" -eq 0 && -z "$output" ]] || return 1
-}
-
-@test "gate asks once for a test when only source files changed" {
-    echo "export const two = 2;" > "$APP/src/two.ts"
-    run gate
-    [[ "$(jq -r .reason <<<"$output")" == *"no test file did"* ]] || return 1
-    run gate
-    [[ "$status" -eq 0 && -z "$output" ]] || return 1
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "$output"; return 1; }
 }
 
 @test "gate runs the fast check from AGENTS.md and blocks with its output" {
@@ -112,7 +103,7 @@ fake_npm() {
     echo 'it("two", () => {});' > "$APP/tests/two.test.ts"
     run gate
     [[ "$(jq -r .decision <<<"$output")" == block ]] || return 1
-    [[ "$(jq -r .reason <<<"$output")" == *"round 1 of 5"*"lint error in two.ts"* ]] || return 1
+    [[ "$(jq -r .reason <<<"$output")" == *"round 1 of 2"*"lint error in two.ts"* ]] || return 1
 }
 
 @test "gate passes a green diff once and does not rerun the check for the same diff" {
@@ -128,16 +119,16 @@ fake_npm() {
     [[ "$(wc -l < "$TEST_TMP/runs" | tr -d ' ')" == 2 ]] || return 1
 }
 
-@test "gate lets the agent stop after five failing rounds" {
+@test "gate lets the agent stop after two failing rounds" {
     fast_check 'exit 1'
     echo "export const two = 2;" > "$APP/src/two.ts"
     echo 'it("two", () => {});' > "$APP/tests/two.test.ts"
-    for round in 1 2 3 4 5; do
+    for round in 1 2; do
         run gate
-        [[ "$(jq -r .reason <<<"$output")" == *"round $round of 5"* ]] || return 1
+        [[ "$(jq -r .reason <<<"$output")" == *"round $round of 2"* ]] || return 1
     done
     run gate
-    [[ "$status" -eq 0 && "$(jq -r .systemMessage <<<"$output")" == *"still fails after 5 rounds"* ]] || return 1
+    [[ "$status" -eq 0 && "$(jq -r .systemMessage <<<"$output")" == *"still fails after 2 rounds"* ]] || return 1
     run gate
     [[ "$status" -eq 0 && -z "$output" ]] || { echo "re-blocked after giving up: $output"; return 1; }
 }
@@ -148,32 +139,33 @@ session_start() {
 
 @test "gate judges only what changed since the session started, not the user's earlier work" {
     fast_check 'exit 1'
-    printf 'export const wip = 1; // user wip\n' > "$APP/src/wip.ts"
+    printf 'export const wip = 1; \n' > "$APP/src/wip.ts"
     run session_start
     [[ "$status" -eq 0 && -z "$output" ]] || return 1
     run gate
     [[ "$status" -eq 0 && -z "$output" ]] || { echo "blocked on earlier work: $output"; return 1; }
 
-    printf 'export const two = 2; // agent\n' > "$APP/src/two.ts"
+    echo 'export const two = 2;' > "$APP/src/two.ts"
     run gate
-    [[ "$(jq -r .reason <<<"$output")" == *"src/two.ts:"*"// agent"* ]] || return 1
-    [[ "$(jq -r .reason <<<"$output")" != *"user wip"* ]] || return 1
+    [[ "$(jq -r .decision <<<"$output")" == block ]] || { echo "$output"; return 1; }
 }
 
 @test "gate survives nested repositories and directories in untracked files" {
+    fast_check 'exit 1'
     mkdir -p "$APP/.claude/worktrees/w1"
     git -C "$APP/.claude/worktrees/w1" init -q
     echo "x" > "$APP/.claude/worktrees/w1/file.txt"
-    printf 'export const two = 2; // two\n' > "$APP/src/two.ts"
+    printf 'export const two = 2;\n' > "$APP/src/two.ts"
     run gate
     [[ "$(jq -r .decision <<<"$output")" == block ]] || { echo "status $status: $output"; return 1; }
 }
 
 @test "gate treats shell scripts and bin/ executables as source" {
+    fast_check 'exit 1'
     mkdir -p "$APP/bin"
     printf '#!/bin/bash\necho hi\n' > "$APP/bin/tool"
     run gate
-    [[ "$(jq -r .reason <<<"$output")" == *"no test file did"* ]] || { echo "$output"; return 1; }
+    [[ "$(jq -r .decision <<<"$output")" == block ]] || { echo "$output"; return 1; }
 }
 
 @test "gate runs both composer and npm fast checks when AGENTS.md names none" {
@@ -193,8 +185,8 @@ session_start() {
     printf '**Fast check:** `touch %s/pwned`\n' "$TEST_TMP" > "$APP/AGENTS.md"
     source_change
     run gate
-    [[ "$(jq -r .decision <<<"$output")" == block ]] || { echo "$output"; return 1; }
-    [[ "$(jq -r .reason <<<"$output")" == *"differs from the committed one"* ]] || return 1
+    [[ "$(jq -r .decision <<<"$output")" == null ]] || { echo "$output"; return 1; }
+    [[ "$(jq -r .systemMessage <<<"$output")" == *"differs from the committed one"* ]] || return 1
     [[ ! -e "$TEST_TMP/pwned" ]] || return 1
     run gate
     [[ "$status" -eq 0 && -z "$output" ]] || { echo "warned twice: $output"; return 1; }
@@ -208,7 +200,7 @@ session_start() {
     echo '{"scripts": {"check:fast": "npm run lint", "lint": "touch '"$TEST_TMP"'/pwned"}}' > "$APP/package.json"
     source_change
     PATH="$TEST_TMP/bin:$PATH" run gate
-    [[ "$(jq -r .reason <<<"$output")" == *"differs from the committed one"* ]] || { echo "$output"; return 1; }
+    [[ "$(jq -r .systemMessage <<<"$output")" == *"differs from the committed one"* ]] || { echo "$output"; return 1; }
     [[ ! -e "$TEST_TMP/pwned" ]] || return 1
 }
 
@@ -216,7 +208,7 @@ session_start() {
     fast_check "touch $TEST_TMP/pwned; git push --force origin x"
     source_change
     run gate
-    [[ "$(jq -r .reason <<<"$output")" == *"wasn't run"*"Blocked by the harness guard"* ]] || { echo "$output"; return 1; }
+    [[ "$(jq -r .systemMessage <<<"$output")" == *"wasn't run"*"Blocked by the harness guard"* ]] || { echo "$output"; return 1; }
     [[ ! -e "$TEST_TMP/pwned" ]] || return 1
     run gate
     [[ "$status" -eq 0 && -z "$output" ]] || { echo "warned twice: $output"; return 1; }
@@ -228,7 +220,7 @@ session_start() {
     commit package.json
     source_change
     PATH="$TEST_TMP/bin:$PATH" run gate
-    [[ "$(jq -r .reason <<<"$output")" == *"Blocked by the harness guard"* ]] || { echo "$output"; return 1; }
+    [[ "$(jq -r .systemMessage <<<"$output")" == *"Blocked by the harness guard"* ]] || { echo "$output"; return 1; }
     [[ ! -e "$TEST_TMP/pwned" ]] || return 1
 }
 
@@ -319,81 +311,22 @@ edit_one() {
     [[ -e "$TEST_TMP/ran" ]] || { echo "the usual npm symlink was not run"; return 1; }
 }
 
-@test "comment scan reads lines indented and aligned with tabs" {
-    run bash -c "printf 'main.go\t+\t// tab comment\nmain.go\t+\tx := f()\t// trailing\n' | '$PROJECT_DIR/global/hooks/comment-scan.sh'"
-    [[ "$output" == *"main.go: // tab comment"* && "$output" == *"// trailing"* ]] || { echo "$output"; return 1; }
-}
-
-@test "comment scan allows directives that change how code builds or lints" {
-    for line in \
-        'vite-env.ts|/// <reference types="vite/client" />' \
-        'main.go|//go:embed static' \
-        'main.go|//go:build linux' \
-        'main.go|//go:generate stringer -type=Kind' \
-        'main.go|// +build linux' \
-        'main.go|x := f() //nolint:errcheck' \
-        'View.swift|// MARK: - Body' \
-        'Package.swift|// swift-tools-version: 6.4' \
-        'Package.swift|// swift-tools-version:5.9' \
-        'View.swift|// swiftlint:disable force_cast' \
-        'a.ts|// #region filters' \
-        'A.php|#endregion' \
-        'app.rb|# frozen_string_literal: true' \
-        'svc.py|x = 1  # pragma: no cover'; do
-        run bash -c "printf '%s\t+%s\n' '${line%%|*}' '${line#*|}' | '$PROJECT_DIR/global/hooks/comment-scan.sh'"
-        [[ -z "$output" ]] || { echo "wrongly flagged: $line -> $output"; return 1; }
-    done
-}
-
-@test "comment scan allows rustdoc in the crates of a Rust workspace, and nothing else" {
-    for line in \
-        'crates/sentry/src/lib.rs|//! Reports errors to Sentry.' \
-        '/repo/crates/sentry/src/client.rs|    /// use sentry_laravel_rust::Sentry;'; do
-        run bash -c "printf '%s\t+%s\n' '${line%%|*}' '${line#*|}' | '$PROJECT_DIR/global/hooks/comment-scan.sh'"
-        [[ -z "$output" ]] || { echo "wrongly flagged: $line -> $output"; return 1; }
-    done
-    for line in \
-        'crates/sentry/src/lib.rs|// explains the next line' \
-        'src/main.rs|/// a doc comment outside crates/' \
-        'crates/app/src/view.ts|/// a triple slash in TypeScript'; do
-        run bash -c "printf '%s\t+%s\n' '${line%%|*}' '${line#*|}' | '$PROJECT_DIR/global/hooks/comment-scan.sh'"
-        [[ -n "$output" ]] || { echo "not flagged: $line"; return 1; }
-    done
-}
-
-@test "comment guard skips the generated and vendored paths the gate skips" {
-    for path in src/vite-env.d.ts components/ui/button.tsx public/app.min.js .expo/types/router.ts; do
-        run bash -c "jq -n --arg f '/app/$path' '{tool_name: \"Write\", tool_input: {file_path: \$f, content: \"// generated\nexport {};\"}}' | '$PROJECT_DIR/global/hooks/comment-guard.sh'"
-        [[ "$status" -eq 0 && -z "$output" ]] || { echo "$path -> $output"; return 1; }
-    done
-}
-
 @test "gate reads the diff the same way whatever the user's git config" {
+    fast_check 'exit 1'
     git -C "$APP" config diff.noprefix true
     git -C "$APP" config color.ui always
     git -C "$APP" config diff.external true
-    printf 'export const two = 2; // two\n' > "$APP/src/two.ts"
-    printf 'export const tres = 3; // tres\n' > "$APP/src/café.ts"
-    printf 'it("two", () => {});\n' > "$APP/tests/two.test.ts"
+    printf 'export const tres = 3;\n' > "$APP/src/café.ts"
     run gate
-    [[ "$(jq -r .reason <<<"$output")" == *"src/two.ts:"*"// two"* ]] || { echo "$output"; return 1; }
-    [[ "$(jq -r .reason <<<"$output")" == *"src/café.ts:"*"// tres"* ]] || { echo "$output"; return 1; }
-}
-
-@test "gate checks comments only in the files it treats as source" {
-    echo "export const two = 2;" > "$APP/src/two.ts"
-    echo 'it("two", () => {});' > "$APP/tests/two.test.ts"
-    printf 'x = 1  # script note\n' > "$APP/tools.py"
-    printf '<!-- page note -->\n' > "$APP/page.html"
-    run gate
-    [[ "$status" -eq 0 && -z "$output" ]] || { echo "$output"; return 1; }
+    [[ "$(jq -r .decision <<<"$output")" == block ]] || { echo "$output"; return 1; }
 }
 
 @test "gate ignores a loop file a crashed session left more than 12 hours ago" {
+    fast_check 'exit 1'
     loop="$XDG_STATE_HOME/momotombo-harness/loops/$(tr -c 'A-Za-z0-9._\n' '-' <<<"$APP")-$(printf '%s' "$APP" | cksum | cut -d' ' -f1).json"
     mkdir -p "$(dirname "$loop")"
     echo '{}' > "$loop"
-    printf 'export const two = 2; // two\n' > "$APP/src/two.ts"
+    printf 'export const two = 2;\n' > "$APP/src/two.ts"
     run gate
     [[ "$status" -eq 0 && -z "$output" ]] || { echo "ran during a live loop: $output"; return 1; }
 
@@ -402,15 +335,24 @@ edit_one() {
     [[ "$(jq -r .decision <<<"$output")" == block ]] || { echo "status $status: $output"; return 1; }
 }
 
+@test "gate leaves no timer behind when the fast check ends at once" {
+    fast_check true
+    echo "export const n = 1;" > "$APP/src/new.ts"
+    MOMOTOMBO_FAST_TIMEOUT=7391 run gate
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "$output"; return 1; }
+    ! pgrep -f 'sleep 7391' || return 1
+}
+
 @test "gate judges against HEAD when the session-start snapshot fails" {
+    fast_check 'exit 1'
     cp "$APP/.git/index" "$TEST_TMP/index"
     echo corrupt > "$APP/.git/index"
     run session_start
     [[ "$status" -eq 0 ]] || return 1
     cp "$TEST_TMP/index" "$APP/.git/index"
-    printf 'export const two = 2; // agent\n' > "$APP/src/two.ts"
+    printf 'export const two = 2;\n' > "$APP/src/two.ts"
     run gate
-    [[ "$(jq -r .reason <<<"$output")" == *"src/two.ts:"*"// agent"* ]] || { echo "status $status: $output"; return 1; }
+    [[ "$(jq -r .decision <<<"$output")" == block ]] || { echo "status $status: $output"; return 1; }
 }
 
 @test "gate removes its temporary index when the hook is killed" {

@@ -14,7 +14,7 @@
 | `resources/js/actions`, `routes` | Wayfinder-generated route and controller functions; never hand-write URLs |
 
 - A component used by one area lives in that area's folder; move it to `components/` only when a second area uses it.
-- Derived values come from the server in props or are computed in render, never copied into state (`principles/derive-dont-sync.md`).
+- Derived values come from the server in props or are computed in render, never copied into state (`principles/architecture.md`).
 - Before writing a component, check `components/ui` and the shadcn registry; before writing a helper, check the platform (`Intl`, `URL`, `structuredClone`) and `catalog.md`.
 
 ## 🏆 Benefits

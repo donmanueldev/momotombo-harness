@@ -1,10 +1,10 @@
 #!/bin/bash
-# Shared comment detector for comment-guard.sh (one edit) and quality-gate.sh (the whole diff).
+# Comment detector for score.sh.
 # Reads "path<TAB>+line" for added lines and "path<TAB>-line" for removed ones, and prints
 # "- path: comment" for each comment that was added (not just moved), at most $1 (default 10).
 set -euo pipefail
 # shellcheck source=global/hooks/paths.sh
-. "$(dirname "$(readlink "$0" || echo "$0")")/paths.sh"
+. "$(dirname "$0")/../../global/hooks/paths.sh"
 
 MAX="${1:-10}" SKIP="$skip_re" exec awk '
     function ext(path,    e) { e = tolower(path); sub(/.*\//, "", e); if (e ~ /\.blade\.php$/) return "blade"; sub(/.*\./, "", e); return e }

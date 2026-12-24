@@ -68,11 +68,6 @@
             "type": "command",
             "command": "\"$HOME/.claude/hooks/format-on-edit.sh\"",
             "timeout": 30
-          },
-          {
-            "type": "command",
-            "command": "\"$HOME/.claude/hooks/comment-guard.sh\"",
-            "timeout": 10
           }
         ]
       },
@@ -123,17 +118,5 @@
   "statusLine": {
     "type": "command",
     "command": "\"$HOME/.claude/statusline.sh\""
-  },
-  "enabledPlugins": {
-    "expo@claude-plugins-official": true,
-    "skills@swmansion": true
-  },
-  "extraKnownMarketplaces": {
-    "swmansion": {
-      "source": {
-        "source": "github",
-        "repo": "software-mansion-labs/skills"
-      }
-    }
   }
 }

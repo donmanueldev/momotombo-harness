@@ -174,12 +174,11 @@ cat .env"
 
 @test "guard blocks a commit after switching to a protected branch, and bare pushes from main" {
     git -C "$TEST_TMP" init -q -b feature/x
-    for command in 'git checkout main && git commit -m x' 'git switch develop; git commit -m x'; do
+    for command in 'git checkout main && git commit -m x' 'git switch master; git commit -m x'; do
         run guard "$command"
         [[ "$status" -eq 2 ]] || { echo "not blocked: $command"; return 1; }
     done
-    run guard 'git checkout -b feature/y && git commit -m x'
-    [[ "$status" -eq 0 ]] || return 1
+    expect_allowed 'git checkout -b feature/y && git commit -m x' 'git switch develop; git commit -m x' || return 1
 
     git -C "$TEST_TMP" switch -q -c main
     for command in 'git push' 'git push origin' 'git push origin HEAD'; do
@@ -472,6 +471,76 @@ cat .env'; do
     done
 }
 
+@test "guard allows git clean -f on named paths inside the repository" {
+    repo_on "$TEST_TMP" feature/x
+    mkdir -p "$TEST_TMP/build/cache" "$TEST_TMP/app"
+    touch "$TEST_TMP/debug.log"
+    expect_allowed \
+        'git clean -fd build' \
+        'git clean -f debug.log' \
+        'git clean -fdx ./build/cache app/tmp.txt' \
+        'git clean -d --force -- build' \
+        'git clean -fd -e keep.txt build' \
+        'git clean -fde keep.txt build' \
+        "git clean -fd $TEST_TMP/build" \
+        'cd app && git clean -fd ../build' \
+        'git clean -fd build/ 2>/dev/null' \
+        '(cd app && make) && git clean -fd build' \
+        'git clean -fd build && git commit -m "feat(x): y" && echo "$(date)"' \
+        'git -C app clean -f tmp.txt' || return 1
+    ln -s "$TEST_TMP" "$BATS_TEST_TMPDIR/link"
+    CWD=$BATS_TEST_TMPDIR/link expect_allowed 'git clean -fd build' || return 1
+}
+
+@test "guard blocks git clean -f when it can reach more than a named path" {
+    repo_on "$TEST_TMP" feature/x
+    mkdir -p "$TEST_TMP/app"
+    expect_blocked \
+        'git clean -fdx' \
+        'git clean -fd .' \
+        'git clean -fd build .' \
+        'git clean -fd -- .' \
+        'cd app && git clean -fd ..' \
+        "git clean -fd $TEST_TMP" \
+        'git clean -fd /' \
+        'git clean -fd ../other' \
+        'git clean -fd ~' \
+        "git clean -fd '*'" \
+        'git clean -fd *' \
+        "git clean -fd ':/'" \
+        "git clean -fd ':!keep me'" \
+        'git clean -fd "$DIR"' \
+        'git clean -fd $DIR' \
+        'git clean -fd "$(pwd)"' \
+        'git clean -fd {build,.}' \
+        'git clean -ffd build' \
+        'git clean -f -f -d build' \
+        'git clean -f --exc build' \
+        'git clean -f -ekeepe . build' \
+        'echo . | xargs git clean -fd build' \
+        'bash -c "git clean -fd"' \
+        'git clean -fd 2>/dev/null' \
+        'git clean -fdx 2>&1 | tail -5' \
+        'git clean -fd >/dev/null 2>&1' \
+        'sudo git clean -fd 2>/dev/null || true' \
+        'git clean -fd <<< x' \
+        'git clean -fd build 2>&1 .' \
+        'git clean -fd build >&2 .' \
+        'git clean -fd build &>/dev/null .' \
+        'git clean -fd build >|log .' \
+        'git clean -fd build(N) .' \
+        'git clean -fd build >(cat) .' \
+        'git clean -fd build\;x .' \
+        '(cd app && make) && git clean -fd .' \
+        'cd app && cd - && git clean -fd ..' \
+        "(cd app) && git clean -fd ../${TEST_TMP##*/}" \
+        'git clean -fd build/$(echo ..)' \
+        'git clean -fd build/`echo ..`' \
+        'git clean -fd build $(git ls-files -o)' \
+        "git clean -fd \$'\\x2e'" \
+        'git clean -fd ~+' || return 1
+}
+
 @test "guard treats quoted text given to non-executing commands as data" {
     git -C "$TEST_TMP" init -q -b feature/x
     for command in \
@@ -552,13 +621,13 @@ git push -f" \
     [[ "$output" == "Opus · $(basename "$TEST_TMP") · feature/demo · ctx 42% · \$1.23" ]] || return 1
 }
 
-@test "versioned settings wire the guard hook, the read guard, the stall watcher, the comment guard, and the status line" {
+@test "versioned settings wire the guard hook, the read guard, the stall watcher, the format hook, and the status line" {
     run jq -e '.hooks.PreToolUse[0].matcher == "Bash"
         and (.hooks.PreToolUse[0].hooks[0].command | contains(".claude/hooks/guard-bash.sh"))
         and (.hooks.PreToolUse | map(select(.matcher == "Read|Grep|Glob"))[0].hooks[0].command | contains(".claude/hooks/read-guard.sh"))
         and (.permissions.deny | index("Read(**/.env.keys)") and index("Read(**/.env.vault)") and index("Read(**/.env.me)"))
         and (.hooks.PostToolUse | map(select(.matcher == "Bash"))[0].hooks[0] | (.command | contains(".claude/hooks/stall-watch.sh")) and .asyncRewake == true and .timeout >= 3600)
-        and (.hooks.PostToolUse | map(select(.matcher == "Edit|Write|MultiEdit"))[0].hooks | map(.command) | (any(contains(".claude/hooks/comment-guard.sh")) and any(contains(".claude/hooks/format-on-edit.sh"))))
+        and (.hooks.PostToolUse | map(select(.matcher == "Edit|Write|MultiEdit"))[0].hooks | map(.command) | (length == 1 and any(contains(".claude/hooks/format-on-edit.sh"))))
         and (.hooks.Stop | map(.hooks[0].command) | any(contains(".claude/hooks/quality-gate.sh")))
         and (.hooks.SessionStart | map(.hooks[0].command) | any(contains(".claude/hooks/quality-gate.sh")))
         and (.hooks.Stop[0].hooks[0] | (.command | contains(".claude/hooks/loop-stop.sh")) and .timeout >= 3600)
@@ -567,61 +636,6 @@ git push -f" \
         and (.permissions.deny | map(select(contains("example"))) | length == 0)' "$PROJECT_DIR/global/claude/settings.json"
     [[ "$status" -eq 0 ]] || return 1
     [[ -x "$GUARD" && -x "$PROJECT_DIR/global/hooks/read-guard.sh" && -x "$PROJECT_DIR/global/claude/statusline.sh" ]] || return 1
-}
-
-
-@test "comment guard flags comments an edit adds to TypeScript, PHP, Python, and CSS" {
-    run bash -c "jq -n '{tool_name: \"Edit\", tool_input: {file_path: \"/app/src/Card.tsx\", old_string: \"const a = 1;\", new_string: \"// compute the total\nconst a = 1; // one\n{/* header */}\"}}' | '$PROJECT_DIR/global/hooks/comment-guard.sh'"
-    [[ "$(jq -r .decision <<<"$output")" == "block" ]] || return 1
-    [[ "$output" == *"Card.tsx: // compute the total"* && "$output" == *"// one"* && "$output" == *"{/* header */}"* ]] || return 1
-
-    run bash -c "jq -n '{tool_name: \"MultiEdit\", tool_input: {file_path: \"/app/User.php\", edits: [{old_string: \"\", new_string: \"# legacy hack\"}]}}' | '$PROJECT_DIR/global/hooks/comment-guard.sh'"
-    [[ "$output" == *"User.php: # legacy hack"* ]] || return 1
-
-    run bash -c "jq -n --arg p \$'*** Begin Patch\n*** Update File: app/svc.py\n@@\n-x = 1\n+x = 2  # bump\n*** End Patch' '{tool_name: \"apply_patch\", tool_input: {command: \$p}}' | '$PROJECT_DIR/global/hooks/comment-guard.sh'"
-    [[ "$output" == *"app/svc.py:"*"# bump"* ]] || return 1
-
-    run bash -c "jq -n '{tool_name: \"Edit\", tool_input: {file_path: \"/app/a.css\", old_string: \"\", new_string: \"/* reset */\"}}' | '$PROJECT_DIR/global/hooks/comment-guard.sh'"
-    [[ "$output" == *"a.css: /* reset */"* ]] || return 1
-}
-
-@test "comment guard catches trailing comments and ignores pointer code and shebangs" {
-    for pair in \
-        'a.ts|x = y; /* why */' \
-        'A.php|$x = 1; # why' \
-        'svc.py|x = 1 # why'; do
-        run bash -c "jq -n --arg f '/app/${pair%%|*}' --arg s '${pair#*|}' '{tool_name: \"Edit\", tool_input: {file_path: \$f, old_string: \"\", new_string: \$s}}' | '$PROJECT_DIR/global/hooks/comment-guard.sh'"
-        [[ "$output" == *"why"* ]] || { echo "missed: $pair"; return 1; }
-    done
-    for pair in \
-        'main.go|*p = 5' \
-        'bin.php|#!/usr/bin/env php' \
-        'svc.py|print("a # b")'; do
-        run bash -c "jq -n --arg f '/app/${pair%%|*}' --arg s '${pair#*|}' '{tool_name: \"Edit\", tool_input: {file_path: \$f, old_string: \"\", new_string: \$s}}' | '$PROJECT_DIR/global/hooks/comment-guard.sh'"
-        [[ -z "$output" ]] || { echo "wrongly flagged: $pair -> $output"; return 1; }
-    done
-}
-
-@test "comment guard allows directives, docblock tags, links, moved comments, and non-code files" {
-    for input in \
-        '{"tool_name": "Edit", "tool_input": {"file_path": "/app/a.ts", "old_string": "", "new_string": "// eslint-disable-next-line no-console\n// @ts-expect-error vendor types\n// https://github.com/org/repo/issues/1"}}' \
-        '{"tool_name": "Edit", "tool_input": {"file_path": "/app/A.php", "old_string": "", "new_string": "/**\n * @param array<int, User> $users\n */\n#[Override]"}}' \
-        '{"tool_name": "Edit", "tool_input": {"file_path": "/app/a.ts", "old_string": "// keep\nlet a = 1", "new_string": "let b = 2\n// keep"}}' \
-        '{"tool_name": "Edit", "tool_input": {"file_path": "/app/a.css", "old_string": "", "new_string": "* { margin: 0 }"}}' \
-        '{"tool_name": "Edit", "tool_input": {"file_path": "/app/README.md", "old_string": "", "new_string": "# Title"}}' \
-        '{"tool_name": "Edit", "tool_input": {"file_path": "/app/vendor/pkg/a.php", "old_string": "", "new_string": "// vendored"}}'; do
-        run bash -c "printf '%s' '$input' | '$PROJECT_DIR/global/hooks/comment-guard.sh'"
-        [[ "$status" -eq 0 && -z "$output" ]] || { echo "$input -> $output"; return 1; }
-    done
-}
-
-@test "comment guard on a rewritten file flags only comments the committed version didn't have" {
-    git -C "$TEST_TMP" init -q
-    printf 'export const a = 1; // old note\n' > "$TEST_TMP/a.ts"
-    git -C "$TEST_TMP" add a.ts && git -C "$TEST_TMP" -c user.email=t@t -c user.name=t commit -qm init
-    run bash -c "jq -n --arg f '$TEST_TMP/a.ts' '{tool_name: \"Write\", tool_input: {file_path: \$f, content: \"export const a = 1; // old note\n// new note\nexport const b = 2;\"}}' | '$PROJECT_DIR/global/hooks/comment-guard.sh'"
-    [[ "$output" == *"// new note"* ]] || return 1
-    [[ "$output" != *"old note"* ]] || return 1
 }
 
 @test "guard runs only the substitutions of a double-quoted string, not the text around them" {
@@ -896,7 +910,26 @@ E" || return 1
     expect_blocked 'git pull origin feature/x' 'git pull --rebase origin other' 'git rebase feature/x' 'git rebase -i HEAD~2' || return 1
     expect_allowed 'git pull' 'git pull --ff-only' 'git pull origin main' 'git rebase --abort' || return 1
     git -C "$TEST_TMP" switch -q -c develop
-    expect_blocked 'git push' 'git push origin' || return 1
+    mkdir -p "$TEST_TMP/app"
+    expect_blocked 'git push' 'git push origin' 'git push origin develop' 'git rebase feature/x' 'git branch -D develop' || return 1
+    expect_allowed 'git commit -m x' 'git merge --no-ff feature/x' 'git cherry-pick abc123' 'git pull origin feature/x' || return 1
+    expect_blocked \
+        'git checkout main && git merge develop' \
+        'git checkout main 2>/dev/null && git merge develop' \
+        'git switch main 2>&1 && git commit -m x' \
+        'git checkout main >/dev/null 2>&1; git merge develop' \
+        'git checkout -q main -- && git merge develop' \
+        'git switch -- main && git merge develop' \
+        'git checkout main && cd app && git commit -am x' \
+        'cd app && git checkout main && cd .. && git merge develop' \
+        'git checkout main && git -C app commit -m x' \
+        'git worktree add ../main && git -C ../main merge develop' \
+        'git worktree add ../w main && cd ../w && git merge develop' \
+        'git worktree add ../w main && git -C ../w merge develop' || return 1
+    expect_allowed 'git checkout main -- README.md && git commit -m x' 'git worktree add ../w feature/x && git -C ../w commit -m x' \
+        'git worktree add -b feature/y ../w main && git -C ../w commit -m x' \
+        'git worktree add ../w main && git commit -m x' \
+        'git worktree add --detach ../w main && git -C ../w commit -m x' || return 1
     git -C "$TEST_TMP" switch -q -c feature/x
     expect_blocked 'git rebase origin/develop main' || return 1
     expect_allowed 'git rebase origin/develop' 'git pull origin develop' || return 1

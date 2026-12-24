@@ -6,7 +6,7 @@
 set -uo pipefail
 
 dir="$1" base="$2" task="${3:-}"
-hooks="$(cd "$(dirname "$0")/../../global/hooks" && pwd)"
+here="$(cd "$(dirname "$0")" && pwd)"
 cd "$dir" || exit 1
 
 git_diff() {
@@ -25,7 +25,7 @@ added_lines() {
 }
 
 lines=$(added_lines | grep -E "^[^	]*$ext_re	" || true)
-comments=$(printf '%s\n' "$lines" | "$hooks/comment-scan.sh" | grep -c '^- ' || true)
+comments=$(printf '%s\n' "$lines" | "$here/comment-scan.sh" | grep -c '^- ' || true)
 regex=$(printf '%s\n' "$lines" | grep -Ec 'preg_(match|replace|split)|new RegExp\(|\.(match|replace|test|split)\(/|[(=,:>&!?][[:space:]]*/[^/*[:space:]][^/]*/[dgimsuy]*([;,).]|$)' || true)
 
 deps() {
