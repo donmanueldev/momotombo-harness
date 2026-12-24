@@ -618,3 +618,45 @@ snapshot() {
     run harness loop --help
     [[ "$status" -eq 0 && "$output" == *"harness loop start"* ]] || { echo "$output"; return 1; }
 }
+
+@test "mode is light by default, switches, and shows when MOMOTOMBO_GATE overrides it" {
+    unset MOMOTOMBO_GATE
+    run harness mode
+    [[ "$status" -eq 0 && "$output" == "light: "* ]] || { echo "$output"; return 1; }
+    run harness mode strict
+    [[ "$status" -eq 0 && "$output" == "strict: "* ]] || { echo "$output"; return 1; }
+    [[ "$(cat "$HOME/.local/state/momotombo-harness/mode")" == strict ]] || return 1
+    MOMOTOMBO_GATE=off run harness mode status
+    [[ "$output" == "strict: "*"MOMOTOMBO_GATE=off is set and wins"* ]] || { echo "$output"; return 1; }
+    run harness mode light
+    [[ "$output" == "light: "* ]] || { echo "$output"; return 1; }
+    run harness mode turbo
+    [[ "$status" -ne 0 && "$output" == *"unknown mode: turbo"* ]] || return 1
+    run harness mode light extra
+    [[ "$status" -ne 0 ]] || return 1
+}
+
+@test "install keeps the chosen mode and doctor reports it" {
+    harness mode strict
+    harness install
+    [[ "$(cat "$HOME/.local/state/momotombo-harness/mode")" == strict ]] || return 1
+    run harness doctor
+    [[ "$output" == *"mode strict: "* ]] || { echo "$output"; return 1; }
+}
+
+@test "install drops the retired comment guard from an existing setup, and doctor flags it until then" {
+    harness install
+    echo '{"hooks": {"PostToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "\"$HOME/.claude/hooks/comment-guard.sh\""}, {"type": "command", "command": "mine"}]}]}}' > "$HOME/.claude/settings.json"
+    echo '{"hooks": {"PostToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "bash \"$HOME/.codex/hooks/comment-guard.sh\""}]}]}}' > "$HOME/.codex/hooks.json"
+    for home in .claude .codex; do ln -s "$REPO/global/hooks/comment-guard.sh" "$HOME/$home/hooks/comment-guard.sh"; done
+    run harness doctor
+    [[ "$status" -ne 0 && "$output" == *"settings.json still runs comment-guard.sh"* && "$output" == *"hooks.json still runs comment-guard.sh"* ]] || { echo "$output"; return 1; }
+
+    run harness install
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    [[ "$(jq -c '[.hooks.PostToolUse[].hooks[].command]' "$HOME/.claude/settings.json")" == '["mine"]' ]] || return 1
+    ! grep -q comment-guard "$HOME/.codex/hooks.json" || return 1
+    [[ ! -L "$HOME/.claude/hooks/comment-guard.sh" && ! -L "$HOME/.codex/hooks/comment-guard.sh" ]] || return 1
+    run harness doctor
+    [[ "$output" != *"still runs"* ]] || { echo "$output"; return 1; }
+}

@@ -68,11 +68,6 @@
             "type": "command",
             "command": "\"$HOME/.claude/hooks/format-on-edit.sh\"",
             "timeout": 30
-          },
-          {
-            "type": "command",
-            "command": "\"$HOME/.claude/hooks/comment-guard.sh\"",
-            "timeout": 10
           }
         ]
       },

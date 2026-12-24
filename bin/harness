@@ -13,6 +13,10 @@ CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 AGENTS_HOME="$HOME/.agents"
 # Old checkout paths whose dangling links install may prune (space-separated). Empty by default.
 LEGACY_DIRS="${HARNESS_LEGACY_DIRS:-}"
+# Hooks that older versions wired into settings.json and hooks.json. install removes their entries.
+RETIRED_HOOKS=(comment-guard.sh)
+# "strict" turns the quality gate on; anything else, or no file, is light. The gate reads it too.
+MODE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/momotombo-harness/mode"
 
 DRY_RUN=false
 FORCE=false
@@ -217,7 +221,7 @@ merge_json() {
             invalid) warn "$(pretty "$dest") is not valid JSON; left unchanged"; return 0 ;;
         esac
     fi
-    local merged script scripts=()
+    local merged script scripts=("${RETIRED_HOOKS[@]}")
     for script in "$HARNESS_DIR"/global/hooks/*; do
         [ -f "$script" ] && scripts+=("$(basename "$script")")
     done
@@ -236,7 +240,7 @@ merge_json() {
         | if (.hooks | type) == "object" then .hooks |= with_entries(select(.value != [])) else . end
         | reduce ("allow", "ask", "deny") as $k (.;
             (($cur.permissions[$k] // []) + ($r.permissions[$k] // []) | unique) as $list
-            | if ($list | length) > 0 then .permissions[$k] = $list else . end)' --args ${scripts[@]+"${scripts[@]}"})
+            | if ($list | length) > 0 then .permissions[$k] = $list else . end)' --args "${scripts[@]}")
     if [ ! -L "$dest" ] && [ -f "$dest" ] && [ "$(jq -S . <<<"$merged")" = "$(jq -S . "$dest")" ]; then
         return 0
     fi
@@ -321,7 +325,34 @@ cmd_install() {
 
     $DRY_RUN || report_backup
     echo ""
-    $DRY_RUN && echo "Run without --dry-run to apply." || echo "Done. Run 'harness doctor' to check the setup."
+    if $DRY_RUN; then echo "Run without --dry-run to apply."; return 0; fi
+    echo "Mode: $(current_mode) (change it with: harness mode light|strict)"
+    echo "Done. Run 'harness doctor' to check the setup."
+}
+
+current_mode() {
+    if [ "$(cat "$MODE_FILE" 2>/dev/null)" = strict ]; then echo strict; else echo light; fi
+}
+
+cmd_mode() {
+    case "${1:-status}" in
+        light|strict)
+            mkdir -p "$(dirname "$MODE_FILE")"
+            echo "$1" > "$MODE_FILE"
+            cmd_mode status ;;
+        status)
+            case "$(current_mode)" in
+                light) echo "light: the quality gate is off; the guard hooks still block real damage" ;;
+                strict) echo "strict: the quality gate runs the project's fast check when the agent stops, up to 2 rounds" ;;
+            esac
+            case "${MOMOTOMBO_GATE:-}" in
+                "") ;;
+                off) echo "MOMOTOMBO_GATE=off is set and wins: the quality gate is off" ;;
+                *) echo "MOMOTOMBO_GATE=$MOMOTOMBO_GATE is set and wins: the quality gate is on" ;;
+            esac ;;
+        -h|--help|help) cmd_help ;;
+        *) die "unknown mode: $1 (use light, strict, or status)" ;;
+    esac
 }
 
 cmd_status() {
@@ -380,12 +411,20 @@ cmd_doctor() {
         fi
     done <<'EOF'
 PreToolUse|guard-bash.sh|guard hook
-PostToolUse|comment-guard.sh|comment guard
 PostToolUse|format-on-edit.sh|format-on-edit hook
 Stop|loop-stop.sh|loop hook
 Stop|quality-gate.sh|quality gate
 SessionStart|quality-gate.sh|quality gate snapshot
 EOF
+    local file
+    for file in "$CLAUDE_HOME/settings.json" "$CODEX_HOME/hooks.json"; do
+        for script in "${RETIRED_HOOKS[@]}"; do
+            if grep -qsF "$script" "$file"; then
+                fail "$(pretty "$file") still runs $script, which no longer exists (run: harness install)"; status=1
+            fi
+        done
+    done
+    ok "mode $(cmd_mode status)"
     local repo missing
     while IFS=$'\t' read -r repo missing; do
         if [ -n "${missing// /}" ]; then warn "skills from $repo missing: $missing(run: harness install)"; else ok "skills from $repo"; fi
@@ -567,10 +606,10 @@ render_agents_md() {
     fast=$(check_line "$dir" check:fast)
     if [ -n "$fast" ]; then
         echo ""
-        echo "**Fast check:** \`$fast\` runs the quick checks on what changed. Run it while working."
+        echo "**Fast check:** \`$fast\` runs the analysis and tests for what changed. Run it while working."
     else
         echo ""
-        echo "**Fast check:** TODO: name the quick check from this stack's kitchen (momotombo-mode), written as a command in backticks. The quality gate runs it when an agent stops."
+        echo "**Fast check:** TODO: name the quick check from this stack's kitchen (momotombo-mode), written as a command in backticks. In strict mode the quality gate runs it when an agent stops."
     fi
     echo ""
     echo "The individual commands. Keep them in sync with the real scripts."
@@ -863,9 +902,9 @@ check_suites() {
         case "$path" in
             tests/*.bats) echo "$path" ;;
             tests/evals/*) echo tests/evals.bats ;;
-            global/hooks/comment-scan.sh|global/hooks/paths.sh) printf '%s\n' tests/hooks.bats tests/gate.bats tests/evals.bats ;;
+            global/hooks/paths.sh) printf '%s\n' tests/gate.bats tests/evals.bats ;;
             global/hooks/guard-bash.sh|global/hooks/secret-paths.sh) printf '%s\n' tests/hooks.bats tests/gate.bats ;;
-            global/hooks/read-guard.sh|global/hooks/comment-guard.sh|global/claude/*) echo tests/hooks.bats ;;
+            global/hooks/read-guard.sh|global/claude/*) echo tests/hooks.bats ;;
             global/hooks/quality-gate.sh|global/hooks/format-on-edit.sh) echo tests/gate.bats ;;
             global/hooks/loop-stop.sh) printf '%s\n' tests/loop.bats tests/gate.bats ;;
             global/hooks/stall-watch.sh) echo tests/stall-watch.bats ;;
@@ -1024,6 +1063,9 @@ Global layer (this machine):
   harness status                          Show what is installed, missing, or broken
   harness doctor                          Check tools, links, and hooks
   harness undo [--dry-run] [--yes]        Restore the files replaced by the last install
+  harness mode light|strict|status        light (default): no quality gate. strict: the gate runs the
+                                          fast check when the agent stops, up to 2 rounds.
+                                          MOMOTOMBO_GATE=on|off wins over the mode
 
 Project layer (a product repository):
   harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-codely] [--dry-run]
@@ -1101,6 +1143,10 @@ main() {
     [ $# -gt 0 ] && shift
     if [ "$command" = loop ]; then cmd_loop "$@"; return; fi
     if [ "$command" = check ]; then cmd_check "$@"; return; fi
+    if [ "$command" = mode ]; then
+        [ $# -le 1 ] || die "unexpected argument: $2 (usage: harness mode light|strict|status)"
+        cmd_mode "$@"; return
+    fi
     while [ $# -gt 0 ]; do
         case "$1" in
             -n|--dry-run) DRY_RUN=true ;;
