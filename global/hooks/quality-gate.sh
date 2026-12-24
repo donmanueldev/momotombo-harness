@@ -39,8 +39,14 @@ find "$state_dir/gate" -type f -mtime +7 -delete 2>/dev/null || true
 
 index=$(mktemp "${TMPDIR:-/tmp}/momotombo-gate.XXXXXX")
 check_pid=""
+timer=""
+clean_up() {
+    local group
+    rm -f "$index" "$index.lock" "$index.out" "$index.timeout"
+    for group in $check_pid $timer; do kill -TERM -- "-$group" 2>/dev/null || true; done
+}
 clean_on_exit() {
-    trap 'rm -f "$index" "$index.lock" "$index.out" "$index.timeout"; [ -z "$check_pid" ] || kill -TERM -- "-$check_pid" 2>/dev/null; true' EXIT
+    trap clean_up EXIT
     trap 'exit 143' TERM INT HUP
 }
 clean_on_exit
@@ -105,7 +111,7 @@ fast_spec() {
 }
 
 run_fast() {
-    local status timer
+    local status
     set -m
     bash -c "$1" > "$index.out" 2>&1 </dev/null &
     check_pid=$!
@@ -118,6 +124,7 @@ run_fast() {
     wait "$check_pid" && status=0 || status=$?
     kill -TERM -- "-$timer" 2>/dev/null || true
     check_pid=""
+    timer=""
     return "$status"
 }
 

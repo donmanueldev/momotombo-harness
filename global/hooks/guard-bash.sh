@@ -187,6 +187,8 @@ normalize() {
         -e 's/\$\{HOME\}/$HOME/g' \
         -e 's/\$\{PWD\}|\$PWD|\$\(pwd( -[LP])?\)|`pwd( -[LP])?`/./g' \
         -e 's/(^|[[:space:];])[0-9]+([<>])/\1\2/g' \
+        -e 's/[<>]+&[[:space:]]*[0-9-]+/ /g' \
+        -e 's/&>+|>+[&|]/>/g' \
         -e 's/<<<|<<-?[[:space:]]*[^[:space:];|&<>()]*/ /g' \
         -e 's/(\&\&|\|\||\||;|\$\(|[()`&])/;/g' \
         -e 's/(^|[[:space:];])[{}]([[:space:];]|$)/\1;\2/g' \
@@ -231,13 +233,19 @@ absolute_path() {
 # Sets resolved to the directory a cd (or git -C) into target lands in.
 resolve_dir() {
     absolute_path "$1" "$2"
+    [ -n "$new_worktree" ] && [[ "$absolute/" == "$new_worktree"/* ]] && { resolved=$absolute; return; }
     [ -f "$absolute" ] && absolute=${absolute%/*}
     if [ -d "$absolute" ]; then resolved=$absolute; else resolved=$1; fi
 }
 
+repo_root() { git -C "$1" rev-parse --show-toplevel 2>/dev/null || echo "$1"; }
+
 # A `git checkout/switch <branch>` earlier in the same command changes the branch later commits land on.
+# A worktree added earlier in it doesn't exist yet, so its directory and branch are remembered.
 branch_of() {
-    if [ -n "$switched_repo" ] && [ "$1" = "$switched_repo" ]; then
+    if [ -n "$new_worktree" ] && [[ "$1/" == "$new_worktree"/* ]]; then
+        echo "$new_worktree_branch"
+    elif [ -n "$switched_repo" ] && [ "$(repo_root "$1")" = "$switched_repo" ]; then
         echo "$switched_branch"
     else
         git -C "$1" branch --show-current 2>/dev/null
@@ -266,6 +274,8 @@ protect_main() {
     return 0
 }
 
+# In the same command as the clean: what splits, expands, or hides an argument from this parser.
+clean_hides_re=$'clean([^;&|\n]|>&|&>|>\\|)*([(`\\\\]|<<<|\\$\')'
 plain_path_re='^(~/)?[[:alnum:]_./@+%,=-]+$'
 lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
 
@@ -294,10 +304,9 @@ check_clean() {
     if [ ${#paths[@]} -eq 0 ] || [ "${xargs_seen:-0}" -eq 1 ] || [ -n "$alt" ]; then
         block "git clean -f without a path deletes every untracked file; name the path to clean"
     fi
-    # What a substitution, a here-string, or $'...' leaves on the command line can't be read here.
-    case "$command" in
-        *"\$("* | *'`'* | *'<<<'* | *"\$'"*) block "git clean -f next to a substitution or a here-string can't be checked; run it on its own" ;;
-    esac
+    if [[ ! "$command" =~ clean[[:space:]] || "$command" =~ $clean_hides_re ]]; then
+        block "git clean -f with a substitution, a here-string, parentheses, or escapes hides what it deletes; name the path plainly"
+    fi
     root=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || root=""
     for t in "${paths[@]}"; do
         [[ "$t" != Q && "$t" =~ $plain_path_re ]] ||
@@ -618,7 +627,10 @@ check_git() {
                     want=""; continue
                 fi
                 case "$t" in . | ./ | :/) [ "$sub" = checkout ] && block "git checkout . discards every uncommitted change" ;; esac
-                [ $endopts -eq 1 ] && { files=1; continue; }
+                if [ $endopts -eq 1 ]; then
+                    if [ "$sub" = switch ]; then pos+=("$t"); else files=1; fi
+                    continue
+                fi
                 [ "$t" = "--" ] && { endopts=1; continue; }
                 case "$t" in
                     -b | -c | --orphan | --create) want=new; flag=$t ;;
@@ -643,23 +655,38 @@ check_git() {
                 fi
             fi
             if [ -n "$new" ]; then
-                switched_repo=$r
+                switched_repo=$(repo_root "$r")
                 switched_branch=$new
             fi
             ;;
         worktree)
-            # The new directory doesn't exist yet, so commands that go into it are judged in this repo.
-            if [ "${1:-}" = add ] && [[ " $* " != *" -b "* && " $* " != *" -B "* ]]; then
-                for t in "$@"; do
-                    is_main "$t" && { switched_repo=$repo; switched_branch=$t; }
-                done
-            fi
+            [ "${1:-}" = add ] || return 0
+            shift
+            local pos=() want="" new="" detach=0
+            for t in "$@"; do
+                if [ -n "$want" ]; then
+                    [ "$want" = new ] && new=$t
+                    want=""; continue
+                fi
+                case "$t" in
+                    -b | -B) want=new ;;
+                    --reason) want=skip ;;
+                    -d | --detach) detach=1 ;;
+                    -*) ;;
+                    *) pos+=("$t") ;;
+                esac
+            done
+            [ ${#pos[@]} -gt 0 ] || return 0
+            absolute_path "$repo" "${pos[0]}"
+            new_worktree=$absolute
+            [ -n "$new" ] || new=${pos[1]:-${absolute##*/}}
+            [ $detach -eq 1 ] || new_worktree_branch=${new#refs/heads/}
             ;;
         symbolic-ref)
             local pos=()
             for t in "$@"; do [[ "$t" == -* ]] || pos+=("$t"); done
             if [ ${#pos[@]} -ge 2 ] && [ "${pos[0]}" = HEAD ]; then
-                switched_repo=${alt:-$repo}
+                switched_repo=$(repo_root "${alt:-$repo}")
                 switched_branch=${pos[1]#refs/heads/}
             fi
             ;;
@@ -939,6 +966,8 @@ scan() {
     skip_hooks_env=""
     switched_repo=""
     switched_branch=""
+    new_worktree=""
+    new_worktree_branch=""
     IFS=';' read -ra segments <<<"$1"
     for segment in ${segments[@]+"${segments[@]}"}; do
         read -ra toks <<<"$segment"

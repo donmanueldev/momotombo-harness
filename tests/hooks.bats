@@ -486,6 +486,7 @@ cat .env'; do
         'cd app && git clean -fd ../build' \
         'git clean -fd build/ 2>/dev/null' \
         '(cd app && make) && git clean -fd build' \
+        'git clean -fd build && git commit -m "feat(x): y" && echo "$(date)"' \
         'git -C app clean -f tmp.txt' || return 1
     ln -s "$TEST_TMP" "$BATS_TEST_TMPDIR/link"
     CWD=$BATS_TEST_TMPDIR/link expect_allowed 'git clean -fd build' || return 1
@@ -523,6 +524,13 @@ cat .env'; do
         'git clean -fd >/dev/null 2>&1' \
         'sudo git clean -fd 2>/dev/null || true' \
         'git clean -fd <<< x' \
+        'git clean -fd build 2>&1 .' \
+        'git clean -fd build >&2 .' \
+        'git clean -fd build &>/dev/null .' \
+        'git clean -fd build >|log .' \
+        'git clean -fd build(N) .' \
+        'git clean -fd build >(cat) .' \
+        'git clean -fd build\;x .' \
         '(cd app && make) && git clean -fd .' \
         'cd app && cd - && git clean -fd ..' \
         "(cd app) && git clean -fd ../${TEST_TMP##*/}" \
@@ -902,6 +910,7 @@ E" || return 1
     expect_blocked 'git pull origin feature/x' 'git pull --rebase origin other' 'git rebase feature/x' 'git rebase -i HEAD~2' || return 1
     expect_allowed 'git pull' 'git pull --ff-only' 'git pull origin main' 'git rebase --abort' || return 1
     git -C "$TEST_TMP" switch -q -c develop
+    mkdir -p "$TEST_TMP/app"
     expect_blocked 'git push' 'git push origin' 'git push origin develop' 'git rebase feature/x' 'git branch -D develop' || return 1
     expect_allowed 'git commit -m x' 'git merge --no-ff feature/x' 'git cherry-pick abc123' 'git pull origin feature/x' || return 1
     expect_blocked \
@@ -910,9 +919,17 @@ E" || return 1
         'git switch main 2>&1 && git commit -m x' \
         'git checkout main >/dev/null 2>&1; git merge develop' \
         'git checkout -q main -- && git merge develop' \
+        'git switch -- main && git merge develop' \
+        'git checkout main && cd app && git commit -am x' \
+        'cd app && git checkout main && cd .. && git merge develop' \
+        'git checkout main && git -C app commit -m x' \
+        'git worktree add ../main && git -C ../main merge develop' \
+        'git worktree add ../w main && cd ../w && git merge develop' \
         'git worktree add ../w main && git -C ../w merge develop' || return 1
     expect_allowed 'git checkout main -- README.md && git commit -m x' 'git worktree add ../w feature/x && git -C ../w commit -m x' \
-        'git worktree add -b feature/y ../w main && git -C ../w commit -m x' || return 1
+        'git worktree add -b feature/y ../w main && git -C ../w commit -m x' \
+        'git worktree add ../w main && git commit -m x' \
+        'git worktree add --detach ../w main && git -C ../w commit -m x' || return 1
     git -C "$TEST_TMP" switch -q -c feature/x
     expect_blocked 'git rebase origin/develop main' || return 1
     expect_allowed 'git rebase origin/develop' 'git pull origin develop' || return 1
