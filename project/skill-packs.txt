@@ -1,0 +1,5 @@
+# Skills that `harness init` installs only in the projects that need them: <trait> <github repo> <skill> [<skill> ...]
+# Traits: expo; swift (an iOS app, or Swift in an Expo module); java (Java in an Android app or an Expo module).
+expo Appllama/appllama-skills appllama-app-design-skill appllama-usage
+swift emilkowalski/skills write-swift
+java Kotlin/kotlin-agent-skills kotlin-tooling-java-to-kotlin

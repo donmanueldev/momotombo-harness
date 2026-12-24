@@ -15,6 +15,7 @@ AGENTS_HOME="$HOME/.agents"
 LEGACY_DIRS="${HARNESS_LEGACY_DIRS:-}"
 # Hooks that older versions wired into settings.json and hooks.json. install removes their entries.
 RETIRED_HOOKS=(comment-guard.sh)
+SKILLS_CLI=skills@1.8.1
 # "strict" turns the quality gate on; anything else, or no file, is light. The gate reads it too.
 MODE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/momotombo-harness/mode"
 
@@ -254,29 +255,38 @@ merge_json() {
     ok "$(pretty "$dest") (merged)"
 }
 
-# Skills from other authors, installed by reference for Claude and Codex with a pinned skills CLI.
-# Each line of global/skill-packs.txt: <github repo> <skill> [<skill> ...].
-missing_pack_skills() {
-    local skill
+# Skills from other authors, installed by reference for Claude and Codex with a pinned skills CLI:
+# global/skill-packs.txt for this machine, project/skill-packs.txt for the projects that need them.
+
+# The given skills that <base> (the home folder or a project) lacks for either tool.
+missing_skills() {
+    local base="$1" skill
+    shift
     for skill in "$@"; do
-        { [ -f "$AGENTS_HOME/skills/$skill/SKILL.md" ] && [ -f "$CLAUDE_HOME/skills/$skill/SKILL.md" ]; } || echo "$skill"
+        { [ -f "$base/.agents/skills/$skill/SKILL.md" ] && [ -f "$base/.claude/skills/$skill/SKILL.md" ]; } || echo "$skill"
     done
 }
 
-# One "repo<TAB>missing skills" line per pack in global/skill-packs.txt.
+# One "repo<TAB>missing skills" line per "<github repo> <skill> [<skill> ...]" line on stdin.
 pack_gaps() {
-    local file="$HARNESS_DIR/global/skill-packs.txt"
+    local base="$1"
     local -a words
-    [ -f "$file" ] || return 0
     while read -r -a words || [ "${#words[@]}" -gt 0 ]; do
         [ "${#words[@]}" -gt 1 ] || continue
         case "${words[0]}" in '#'*) continue ;; esac
-        printf '%s\t%s\n' "${words[0]}" "$(missing_pack_skills "${words[@]:1}" | tr '\n' ' ')"
-    done < "$file"
+        printf '%s\t%s\n' "${words[0]}" "$(missing_skills "$base" "${words[@]:1}" | tr '\n' ' ')"
+    done
 }
 
+global_pack_gaps() {
+    local file="$HARNESS_DIR/global/skill-packs.txt"
+    [ ! -f "$file" ] || pack_gaps "$HOME" < "$file"
+}
+
+# Install the gaps on stdin for this machine, or in the project folder given as $1.
 install_skill_packs() {
-    local repo missing args skill
+    local dir="${1:-}" repo missing args skill retry="harness install"
+    [ -z "$dir" ] || retry="harness init"
     while IFS=$'\t' read -r repo missing; do
         [ -n "${missing// /}" ] || continue
         if ! command -v npx >/dev/null; then
@@ -285,12 +295,13 @@ install_skill_packs() {
         if $DRY_RUN; then dry "would install $repo: $missing"; continue; fi
         args=()
         for skill in $missing; do args+=(--skill "$skill"); done
-        if npx -y skills@1.8.1 add "$repo" "${args[@]}" -g -a claude-code -a codex -y </dev/null >/dev/null 2>&1; then
+        [ -n "$dir" ] || args+=(-g)
+        if (cd "${dir:-.}" && npx -y "$SKILLS_CLI" add "$repo" "${args[@]}" -a claude-code -a codex -y </dev/null >/dev/null 2>&1); then
             ok "skills from $repo: $missing"
         else
-            warn "skills from $repo failed to install (network?); re-run harness install later"
+            warn "skills from $repo failed to install (network?); re-run $retry later"
         fi
-    done < <(pack_gaps)
+    done
 }
 
 # ----------------------------------------------------------------- commands
@@ -311,7 +322,7 @@ cmd_install() {
     done < <(mappings)
 
     merge_json "$HARNESS_DIR/global/claude/settings.json" "$CLAUDE_HOME/settings.json"
-    install_skill_packs
+    install_skill_packs < <(global_pack_gaps)
     if codex_installed; then
         merge_json "$HARNESS_DIR/global/codex/hooks.json" "$CODEX_HOME/hooks.json"
     else
@@ -428,7 +439,7 @@ EOF
     local repo missing
     while IFS=$'\t' read -r repo missing; do
         if [ -n "${missing// /}" ]; then warn "skills from $repo missing: $missing(run: harness install)"; else ok "skills from $repo"; fi
-    done < <(pack_gaps)
+    done < <(global_pack_gaps)
     if ! codex_installed; then
         skip "Codex not installed; its links and guard hook are skipped"
     elif [ -f "$HARNESS_DIR/global/codex/hooks.json" ]; then
@@ -548,6 +559,71 @@ detect_stacks() {
     grep -Eqs "com\.android|android\.application|android\.library" "$dir"/build.gradle* "$dir"/app/build.gradle* "$dir"/gradle/libs.versions.toml && found="$found android"
     { ls -d "$dir"/*.xcodeproj || ls -d "$dir"/*.xcworkspace || grep -qs '\.iOS(' "$dir/Package.swift"; } >/dev/null 2>&1 && found="$found ios"
     echo "${found# }"
+}
+
+# What a project needs skills for: expo, swift (a native iOS app, or Swift in an Expo module), and
+# java (Java in an Android app or an Expo module, to convert to Kotlin). Generated folders are git-ignored.
+project_traits() {
+    local dir="$1" stacks=" $2 "
+    local modules=('modules/*' '*/modules/*')
+    case "$stacks" in *" expo "*) echo expo ;; esac
+    if [[ "$stacks" == *" ios "* ]] || { [[ "$stacks" == *" expo "* ]] && has_source "$dir" swift "${modules[@]}"; }; then echo swift; fi
+    if { [[ "$stacks" == *" android "* ]] && has_source "$dir" java '*'; } ||
+       { [[ "$stacks" == *" expo "* ]] && has_source "$dir" java "${modules[@]}"; }; then echo java; fi
+}
+
+# True when git sees a file with this extension under one of the path patterns.
+has_source() {
+    local dir="$1" ext="$2" pattern
+    shift 2
+    for pattern in "$@"; do
+        [ -z "$(git -C "$dir" ls-files -co --exclude-standard -- "$pattern.$ext" 2>/dev/null)" ] || return 0
+    done
+    return 1
+}
+
+# The lines of project/skill-packs.txt for the given traits, without the trait column.
+project_packs() {
+    local trait packs
+    while read -r trait packs || [ -n "$trait" ]; do
+        case " $* " in *" $trait "*) echo "$packs" ;; esac
+    done < "$HARNESS_DIR/project/skill-packs.txt"
+}
+
+# Turn on the Expo plugins in the project's own Claude settings and install the ones this machine lacks.
+# The project's values win, so a plugin it turned off stays off.
+init_expo_plugins() {
+    local dir="$1" settings="$1/.claude/settings.json" source="$HARNESS_DIR/project/claude/expo.json"
+    local current='{}' merged installed plugin marketplace
+    if [ -f "$settings" ]; then
+        current=$(jq -ce 'select(type == "object")' "$settings" 2>/dev/null) ||
+            { warn ".claude/settings.json is not a JSON object; the Expo plugins were not added"; return 0; }
+    fi
+    merged=$(jq --argjson cur "$current" '. as $h | $cur
+        | .enabledPlugins = ($h.enabledPlugins + (.enabledPlugins // {}))
+        | .extraKnownMarketplaces = ($h.extraKnownMarketplaces + (.extraKnownMarketplaces // {}))' "$source")
+    if [ "$(jq -S . <<<"$merged")" != "$(jq -S . <<<"$current")" ]; then
+        if $DRY_RUN; then
+            dry "would turn on the Expo plugins in .claude/settings.json"
+        else
+            mkdir -p "$dir/.claude"
+            printf '%s\n' "$merged" > "$settings"
+            ok ".claude/settings.json (Expo plugins)"
+        fi
+    fi
+    command -v claude >/dev/null || return 0
+    installed=$(cd "$dir" && claude plugin list --json </dev/null 2>/dev/null) || installed='[]'
+    while IFS=$'\t' read -r plugin marketplace; do
+        jq -e --arg p "$plugin" --arg d "$dir" 'any(.[]; .id == $p and (.scope == "user" or .projectPath == $d))' \
+            <<<"$installed" >/dev/null 2>&1 && continue
+        if $DRY_RUN; then dry "would install the Claude plugin $plugin"; continue; fi
+        if (cd "$dir" && claude plugin marketplace add "$marketplace" && claude plugin install "$plugin" --scope project) </dev/null >/dev/null 2>&1; then
+            ok "Claude plugin $plugin"
+        else
+            warn "the Claude plugin $plugin failed to install (network?); re-run harness init later"
+        fi
+    done < <(jq -r '.extraKnownMarketplaces as $m | .enabledPlugins | to_entries[] | select(.value == true)
+        | (.key | split("@")[1]) as $name | select($m[$name].source.repo) | [.key, $m[$name].source.repo] | @tsv' <<<"$merged")
 }
 
 docs_map() {
@@ -792,12 +868,18 @@ cmd_init() {
     else
         local args=() name
         for name in "${CODELY_SKILLS[@]}"; do args+=(--skill "$name"); done
-        if (cd "$dir" && npx -y skills@1.8.1 add CodelyTV/agent-harness "${args[@]}" -a claude-code -a codex -y </dev/null >/dev/null 2>&1); then
+        if (cd "$dir" && npx -y "$SKILLS_CLI" add CodelyTV/agent-harness "${args[@]}" -a claude-code -a codex -y </dev/null >/dev/null 2>&1); then
             ok "Codely skills: ${CODELY_SKILLS[*]}"
         else
             warn "Codely skills failed to install (network?); re-run harness init later"
         fi
     fi
+
+    # Skills and plugins for one stack, installed in the project so the others don't load them.
+    local traits
+    traits=$(project_traits "$dir" "$stacks" | tr '\n' ' ')
+    install_skill_packs "$dir" < <(project_packs "$traits" | pack_gaps "$dir")
+    case " $traits" in *" expo "*) init_expo_plugins "$dir" ;; esac
 
     echo ""
     if $DRY_RUN; then
@@ -1057,7 +1139,7 @@ cmd_validate() {
     for file in $(stack_docs "laravel expo"); do
         [ -f "$HARNESS_DIR/project/$file" ] || { fail "project/$file: missing seed doc"; errors=$((errors + 1)); }
     done
-    for file in "$HARNESS_DIR"/global/claude/settings.json "$HARNESS_DIR"/global/codex/hooks.json; do
+    for file in "$HARNESS_DIR"/global/claude/settings.json "$HARNESS_DIR"/global/codex/hooks.json "$HARNESS_DIR"/project/claude/*.json; do
         [ -f "$file" ] || continue
         jq -e . "$file" >/dev/null 2>&1 || { fail "${file#"$HARNESS_DIR"/}: invalid JSON"; errors=$((errors + 1)); }
     done
@@ -1084,8 +1166,8 @@ Global layer (this machine):
 
 Project layer (a product repository):
   harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-codely] [--dry-run]
-                                          Add AGENTS.md, docs/ conventions, and the Codely
-                                          doc skill. Never overwrites.
+                                          Add AGENTS.md, docs/ conventions, the Codely doc
+                                          skill, and the stack's own skills. Never overwrites.
   harness loop start --max N --done "<command>" "<goal>"
                                           Keep the agent working until <command> passes or N rounds
   harness loop status | stop              Show or end the loop of the current repository

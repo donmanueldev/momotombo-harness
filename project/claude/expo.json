@@ -1,0 +1,20 @@
+{
+  "enabledPlugins": {
+    "expo@claude-plugins-official": true,
+    "skills@swmansion": true
+  },
+  "extraKnownMarketplaces": {
+    "claude-plugins-official": {
+      "source": {
+        "source": "github",
+        "repo": "anthropics/claude-plugins-official"
+      }
+    },
+    "swmansion": {
+      "source": {
+        "source": "github",
+        "repo": "software-mansion-labs/skills"
+      }
+    }
+  }
+}

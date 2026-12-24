@@ -14,7 +14,8 @@ setup() {
 echo "npx $*" >> "$STUB_LOG"
 mkdir -p .agents/skills/codely-doc-create && echo "---" > .agents/skills/codely-doc-create/SKILL.md
 SH
-    chmod +x "$STUBS/npx"
+    printf '#!/bin/bash\necho "claude $*" >> "$STUB_LOG"\n[ "$2" != list ] || echo "${STUB_PLUGINS:-[]}"\n' > "$STUBS/claude"
+    chmod +x "$STUBS/npx" "$STUBS/claude"
     export STUB_LOG="$TEST_TMP/stub.log"
     export PATH="$STUBS:$PATH"
 }
@@ -348,4 +349,60 @@ laravel_app() {
     [[ "$output" != *"Laravel Boost is not installed"* ]] || return 1
     ! grep -q 'CodelyTV' "$STUB_LOG" 2>/dev/null || return 1
     grep -q "record-rule" "$APP/.ai/guidelines/docs-map.md" || return 1
+}
+
+@test "an Expo app gets its skills for both tools and its plugins; a Laravel app gets none" {
+    echo '{"dependencies": {"expo": "~58.0.0"}}' > "$APP/package.json"
+    run init --no-codely
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    [[ "$(grep '^npx' "$STUB_LOG")" == "npx -y skills@1.8.1 add Appllama/appllama-skills --skill appllama-app-design-skill --skill appllama-usage -a claude-code -a codex -y" ]] || { cat "$STUB_LOG"; return 1; }
+    jq -e '.enabledPlugins == {"expo@claude-plugins-official": true, "skills@swmansion": true}
+        and .extraKnownMarketplaces.swmansion.source.repo == "software-mansion-labs/skills"' "$APP/.claude/settings.json" || return 1
+    grep -qx 'claude plugin marketplace add software-mansion-labs/skills' "$STUB_LOG" || return 1
+    grep -qx 'claude plugin install skills@swmansion --scope project' "$STUB_LOG" || return 1
+    grep -qx 'claude plugin install expo@claude-plugins-official --scope project' "$STUB_LOG" || return 1
+
+    rm -r "$STUB_LOG" "$APP/.claude" "$APP/package.json"
+    laravel_app
+    run init --no-codely
+    [[ ! -e "$STUB_LOG" && ! -e "$APP/.claude" ]] || { cat "$STUB_LOG"; return 1; }
+}
+
+@test "init keeps the project's Claude settings, a plugin it turned off, and skips installed plugins" {
+    echo '{"dependencies": {"expo": "~58.0.0"}}' > "$APP/package.json"
+    mkdir -p "$APP/.claude"
+    echo '{"model": "opus", "enabledPlugins": {"skills@swmansion": false, "mine@x": true}}' > "$APP/.claude/settings.json"
+    export STUB_PLUGINS='[{"id": "expo@claude-plugins-official", "scope": "user"}, {"id": "skills@swmansion", "scope": "project", "projectPath": "/elsewhere"}]'
+    run init --no-codely
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    jq -e '.model == "opus" and .enabledPlugins == {"expo@claude-plugins-official": true, "skills@swmansion": false, "mine@x": true}' "$APP/.claude/settings.json" || return 1
+    ! grep -q 'plugin install' "$STUB_LOG" || { cat "$STUB_LOG"; return 1; }
+
+    before=$(cksum < "$APP/.claude/settings.json")
+    run init --no-codely
+    [[ "$output" != *"settings.json"* && "$(cksum < "$APP/.claude/settings.json")" == "$before" ]] || { echo "$output"; return 1; }
+
+    echo '{ broken' > "$APP/.claude/settings.json"
+    run init --no-codely
+    [[ "$status" -eq 0 && "$output" == *"not a JSON object"* && "$(cat "$APP/.claude/settings.json")" == "{ broken" ]] || { echo "$output"; return 1; }
+}
+
+@test "Swift and Kotlin skills go only where the project has that code" {
+    echo '{"dependencies": {"expo": "~58.0.0"}}' > "$APP/package.json"
+    echo '/android' > "$APP/.gitignore"
+    mkdir -p "$APP/android" "$APP/modules/pay/ios" "$APP/modules/pay/android"
+    touch "$APP/android/MainActivity.java"
+    run init --no-codely --dry-run
+    [[ "$output" != *"write-swift"* && "$output" != *"java-to-kotlin"* ]] || { echo "$output"; return 1; }
+    touch "$APP/modules/pay/ios/Pay.swift" "$APP/modules/pay/android/Pay.java"
+    run init --no-codely --dry-run
+    [[ "$output" == *"would install emilkowalski/skills: write-swift"* && "$output" == *"would install Kotlin/kotlin-agent-skills: kotlin-tooling-java-to-kotlin"* ]] || { echo "$output"; return 1; }
+
+    rm -r "$APP/package.json" "$APP/modules" "$APP/.gitignore" "$APP/android"
+    run init --no-codely --dry-run --stack android,ios
+    [[ "$output" == *"write-swift"* && "$output" != *"java-to-kotlin"* && "$output" != *"appllama"* ]] || { echo "$output"; return 1; }
+    touch "$APP/Main.java"
+    run init --no-codely --dry-run --stack android
+    [[ "$output" == *"java-to-kotlin"* && "$output" != *"write-swift"* ]] || { echo "$output"; return 1; }
+    [[ ! -e "$STUB_LOG" ]] || ! grep -q '^npx' "$STUB_LOG" || return 1
 }
