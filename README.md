@@ -3,7 +3,7 @@
 The agent harness Momotombo uses to build products with **Claude Code** and **Codex**:
 
 - The agent does the work in your session and proves it works before saying so.
-- It asks only before what leaves your machine or is hard to undo.
+- It commits, pushes the branch, and opens the PR by itself once the work is verified. It asks before a merge, a push to `main`, a deploy, or anything that is hard to undo.
 - Every correction you make becomes a rule, a check, or a doc the agents follow next time.
 
 Its structure is inspired by [Codely's agent-harness](https://github.com/CodelyTV/agent-harness). See [Credits](#credits).
@@ -18,7 +18,7 @@ Most AI slop has six causes. The harness answers each one:
 | Big changes nobody can review | For a large feature, the agent posts the data shape, contracts, and phases before building, and stops only for what crosses the approval boundary |
 | The same mistake comes back | A correction becomes a lint rule, test, or script; otherwise a versioned rule (Laravel Boost `record-rule`, or a doc with `create-rule` outside Laravel) |
 | "Done" without proof | Agents verify what they changed and report exactly what ran |
-| Generic, flat screens | One design skill per surface and a look at the screenshot. For a big feature or when you ask for `momotombo-mode`: real references first, a bar for depth and identity, and a fresh critic that sees only the screenshots (`playbooks/ui.md`) |
+| Generic, flat screens | A new screen or redesign is shown as an artifact and coded only after your OK, with one design skill per surface. For a big feature or when you ask for `momotombo-mode`: real references first, a bar for depth and identity, and a fresh critic that sees only the screenshots (`playbooks/ui.md`) |
 | Generic, unsafe code | Principles for code, tests, architecture, and security, stack conventions, and reviews when you integrate |
 
 ## Two layers
@@ -32,13 +32,12 @@ harness install                            harness init
   · momotombo-mode: playbooks + principles create-rule skill, pinned in skills-lock.json
   · 6 subagents, routed by model
   · git-conventions, /commit, /open-pr
-  · guard hook, format-on-edit, quality gate (strict mode only), loop hook, stall watcher, Codex rules
-  · status line, settings
+  · Codex command rules, status line, settings (no hooks)
 ```
 
 ## Setup
 
-Requirements: macOS, `git`, `jq`, Node 22+ (for `npx`), and Claude Code and/or Codex. Without Codex, `install` and `doctor` skip its links and hook.
+Requirements: macOS, `git`, `jq`, Node 22+ (for `npx`), and Claude Code and/or Codex. Without Codex, `install` and `doctor` skip its links.
 
 ```bash
 git clone git@github.com:donmanueldev/momotombo-harness.git ~/momotombo-harness
@@ -49,22 +48,18 @@ harness doctor
 
 `install` never deletes your data:
 - A file that differs from the harness is kept, unless you pass `--force`. With `--force` it is backed up first.
-- Settings are **merged**: other tools' hooks and your keys stay, permissions are combined, and the keys the harness sets (`model`, `statusLine`, `attribution`, its own hooks) take the harness's value. The previous file is backed up first.
+- Settings are **merged**: other tools' hooks and your keys stay, permissions are combined, and the keys the harness sets (`statusLine`, `attribution`) take the harness's value. `skillOverrides` turns off `impeccable` and `mobile-app-design`, which overlap the two design skills above; they stay on disk, and removing a line from `global/claude/settings.json` and from `~/.claude/settings.json` turns one back on. The previous file is backed up first.
 - `harness undo` restores the last backup. Backups live in `~/.local/state/momotombo-harness/backups` (override with `HARNESS_BACKUP_DIR`), outside the checkout, because they hold copies of your own config.
-
-In Codex, approve the guard hook once with `/hooks`.
 
 ### Update an existing install
 
 ```bash
 git -C ~/momotombo-harness pull
-harness install    # needed: it also removes the hooks that were retired from your settings
+harness install    # needed: it also takes the retired hooks out of your settings
 harness doctor
 ```
 
 Skills and plugins for one stack are no longer global: `install` prints the commands that remove or turn them off on the machine. First run `harness init` in each Expo or iOS project, which adds them there. Two cases need the command in their kitchen: converting Java to Kotlin (`kitchens/android.md`) and Swift modules in an Expo app (`kitchens/ios.md`).
-
-`install` never turns strict mode on. In each product repo, ask the agent to update `check:fast` from its kitchen: the old one ran the whole suite.
 
 ## Start a product
 
@@ -85,33 +80,23 @@ Talk to the agent in Spanish. It writes code and docs in English.
 
 By default the agent works directly: it makes the change, runs the checks related to it, and shows the evidence.
 
-- **Bugs, small features, screens, text**: ask for it. No playbook, no review agents, nothing to approve.
+- **Bugs, small features, text, small changes to a screen**: ask for it. No playbook and nothing to approve.
+- **A new screen or a redesign**: you see the design in an artifact first, and the code starts after your OK.
 - **Big features, migrations, autonomous work**: these use the `momotombo-mode` skill, and so does anything when you call it (`/momotombo-mode <task>`). The agent posts the data shape, contracts, and phases in a few lines and builds each phase on its own stacked branch.
-- **Run until done**: `/goal <condition>` as a message of its own, with a command that proves the goal and a limit ("... or stop after 20 turns"). `harness loop` is the fallback where `/goal` doesn't exist.
-- **Commit**: ask, or `/commit`.
-- **PR or merge**: the full check runs once, `reviewer` reads the diff once (again only if something was blocking), and a feature gets the `production-ready` pass. `/open-pr` runs only the full check and opens the PR. You merge.
+- **Run until done**: `/goal <condition>` as a message of its own, with a command that proves the goal and a limit ("... or stop after 20 turns").
+- **Commit, push, and PR**: the agent does them once the work is verified: the full check runs once, `reviewer` reads the diff once when it is large (again only if something was blocking), and a feature gets the `production-ready` pass. You merge. `/commit` and `/open-pr` are shortcuts for work that is already done.
+- **Repositories held back**: `global/AGENTS.md` names the ones where the agent never commits, pushes, or opens a PR unless you ask. Today it is `~/BN`. `harness hold` lists every repository there and changes nothing; `harness hold --apply` adds permission `ask` rules to each one's `.claude/settings.local.json`, which stays out of git, and `--remove` takes them out. Run it before relying on the new flow; `doctor` fails while one is missing. These rules are Claude's: in Codex only the instructions hold it back.
+- **The answer** starts with "Terminado" or "Falta X", then what happened and what you have to do, in plain words. Technical details go last.
+- **Processes**: the agent reuses open simulators and closes only what it started.
 - **When you correct the agent**, it tries to turn the correction into a lint rule, test, or script first, then a doc. `/create-rule` does both (projects set up earlier keep `/codely-doc-create`, which only writes the doc).
 
-### Light and strict
-
-```bash
-harness mode status    # light, unless you changed it
-harness mode strict    # the quality gate runs the fast check each time an agent stops
-harness mode light
-```
-
-| | light (default) | strict |
-|---|---|---|
-| When the agent stops | nothing runs, nothing blocks | the project's fast check runs; a failure sends the agent back, at most 2 rounds |
-| Guard hook, secrets, `main` | protected | protected |
-
-The mode is saved for the machine, in both tools. Turned on in the middle of a session, strict has no starting point for it, so it judges everything uncommitted; the next session judges only its own changes. `MOMOTOMBO_GATE` wins over it for one session: `MOMOTOMBO_GATE=on claude` turns the gate on and `MOMOTOMBO_GATE=off claude` turns it off.
+### Checks
 
 The project's two commands: `check:fast` covers only what changed (each stack's own option: `--dirty`, `--changed`, `--onlyChanged`, a cache), and `check` runs everything, once, before the PR.
 
 ## Subagents
 
-One table drives both tools (`global/AGENTS.md`):
+One table for both tools (`harness validate` checks it):
 
 | Agent | Claude | Codex | Handles |
 |-------|--------|-------|---------|
@@ -122,37 +107,29 @@ One table drives both tools (`global/AGENTS.md`):
 | `design-critic` | opus | session model, high | critique of new or redesigned screens, from screenshots |
 | `worker` | opus | session model, high | independent code tasks run in parallel |
 
-Claude picks agents from their descriptions. Codex spawns them when the instructions say so.
+Both tools pick agents from their descriptions, and the playbooks name the ones they need.
 
 ## Safety
 
-- **Guard hook** (`global/hooks/guard-bash.sh`): runs in Claude and Codex, including inside subagents. It blocks:
-  - force-push, `--mirror`/`--all` pushes, `--no-verify` and `commit -n`, `core.hooksPath` overrides, `reset --hard`, `checkout .` / `restore .`, and `git clean -f` on the whole tree (`git clean -fd <path>` inside the repository is allowed)
-  - pushes to `main`/`master`/`develop`, and commits, merges, cherry-picks, and reverts on `main`/`master`, even after `cd` or with `git -C` (`pull` and `merge --ff-only` stay allowed, and so do local commits and merges on `develop`)
-  - `rm -r` on `/`, `~`, `.`, or `*`
-  - printing, sourcing, or copying `.env` / `.env.*` files (`cat`, `grep`, `source`, `cp`, `git show`, …); templates like `.env.example` or `.env.local.example` stay readable. This check is best effort (an interpreter such as `node -e`, `find -exec`, or a path built at runtime can still read the file); the Read deny rules below are the real control
-- **Codex `.rules`** forbid the same git operations, as a second line of defense.
-- **Claude deny rules** block the Read tool on `.env` files (`.env`, `.env.local`, `.env.production`, `.env.staging`, …), `~/.ssh`, and AWS credentials.
-- **Stall watcher** (`global/hooks/stall-watch.sh`, Claude only): a `PostToolUse` hook with `asyncRewake` that watches each command Claude runs with `run_in_background`. When the command has written no output for 10 minutes and its processes use under 5% CPU in total, it wakes Claude with a diagnosis (processes, the newest log and its last lines) and posts a macOS notification. It never stops anything. It reports once per command, and it doesn't report while the command listens on a port (a dev server). It only catches low-CPU stalls: a busy sibling process can hide a hung one. Tune it with `HARNESS_STALL_SECONDS`, `HARNESS_STALL_CPU`, and `HARNESS_STALL_POLL`. Codex has no equivalent hook, so its agents set their own check. It needs `lsof`, which macOS ships.
-- **Format on edit** (`global/hooks/format-on-edit.sh`, Claude and Codex): a `PostToolUse` hook on file edits that formats each edited file with the formatter the project or machine already has (Pint or PHP CS Fixer, Biome or Prettier, gofumpt or gofmt, rustfmt, ktlint, google-java-format, swift-format or SwiftFormat, clang-format). It never installs anything, never blocks, and prints nothing. It only formats: lint fixes like removing unused imports would undo work in progress, so lint runs in the project's checks.
-- **Quality gate** (`global/hooks/quality-gate.sh`, Claude and Codex): a `SessionStart` and `Stop` hook that only works in strict mode. It records a snapshot of the working tree when the session starts, so it judges only what the session changed. When the agent stops with source changes, it runs the project's fast check (`**Fast check:**` in `AGENTS.md`, or a `check:fast` script). A failure sends the agent back, at most 2 times in a row; then the stop goes through and you see a message. A diff that already passed or a running `harness loop` costs nothing.
-- **Loop hook** (`global/hooks/loop-stop.sh`, Claude and Codex): a `Stop` hook for autonomous runs without `/goal`. `harness loop start --max N --done "<command>" "<goal>"` records a loop for the current repository (state in `~/.local/state/momotombo-harness/loops`, outside the repo). Each time the agent tries to stop, the hook runs the done command: if it passes, after N rounds, or when it fails with the same output 3 rounds in a row, the loop ends; otherwise the agent gets the goal, the minutes since the loop started, and the failing output back and keeps working. `harness loop stop` ends it early. Without a loop it does nothing.
+The harness installs no hooks. The ones it had (command guard, secret-read guard, format on edit, comment guard, stall watcher, loop, quality gate) blocked harmless commands and sent finished work back, so `install` takes them out of an existing setup and `doctor` flags any that is left. Hooks from other tools stay. What protects the machine now:
 
-If a legitimate command is blocked, run it yourself (prefix it with `!` in Claude Code).
+- **Claude permission rules** (`global/claude/settings.json`): let commits, pushes of a work branch, and `gh pr create` go without a prompt; ask before `gh pr merge` and a push to `main`, `master`, or `develop`; and deny force-push, `reset --hard`, and the Read tool on `.env` files (`.env`, `.env.local`, `.env.production`, `.env.staging`, …), `~/.ssh`, and AWS credentials.
+- **Codex `.rules`** forbid force-push, pushes to `main`, `reset --hard`, `git clean` on the whole tree, forced checkouts, and `--no-verify`.
+- **Instructions** cover the rest: a permission rule matches the text of a command, so it is a safety net, not a sandbox.
+
+If a legitimate command is denied, run it yourself (prefix it with `!` in Claude Code).
 
 ## Commands
 
 ```
 harness install [--dry-run] [--force]   link and merge the global layer
 harness status                          what is installed, missing, or broken
-harness doctor                          tools, links, and hooks
+harness doctor                          tools, links, and settings
 harness undo [--dry-run] [--yes]        restore what the last install replaced
+harness hold [--apply|--remove]         the repositories in ~/BN, where the agent must ask before a commit, push, or PR
 harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-codely] [--dry-run]
 harness check [--fast] [--list]         ShellCheck, validate, and Bats: what CI runs (--fast: suites for changed files)
-harness mode [light|strict|status]      run the quality gate when an agent stops (strict) or not (light, the default)
 harness validate                        skills, agents, settings, and script syntax
-harness loop start --max N --done "<command>" "<goal>"   keep the agent working until the command passes
-harness loop status | stop               show or end the loop of this repository (stale after 12 hours without a round)
 harness codex-agents                    regenerate Codex agents from the Claude ones
 ```
 
@@ -161,8 +138,7 @@ harness codex-agents                    regenerate Codex agents from the Claude 
 ```
 global/AGENTS.md         → ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
 global/claude/           Claude agents, status line, settings (merged)
-global/codex/            Codex agents (generated), .rules, hooks (merged)
-global/hooks/            guard-bash.sh, format-on-edit.sh, quality-gate.sh, loop-stop.sh (both tools), stall-watch.sh (Claude)
+global/codex/            Codex agents (generated) and .rules
 global/skill-packs.txt   skills from other authors for any project (Matt Pocock, Emil Kowalski, taste-skill, unslop, agent-browser), installed by `harness install`
 skills/                  → ~/.claude/skills and ~/.agents/skills
 project/                 what `harness init` copies (docs/ seeds, stacks/ lint configs) and the skills it adds per stack (skill-packs.txt)

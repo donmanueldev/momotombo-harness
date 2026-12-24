@@ -13,16 +13,19 @@ CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 AGENTS_HOME="$HOME/.agents"
 # Old checkout paths whose dangling links install may prune (space-separated). Empty by default.
 LEGACY_DIRS="${HARNESS_LEGACY_DIRS:-}"
-# Hooks that older versions wired into settings.json and hooks.json. install removes their entries.
-RETIRED_HOOKS=(comment-guard.sh)
+# Hooks that older versions wired into settings.json and hooks.json. The harness ships none now:
+# install only removes these entries, and doctor flags any that is left.
+RETIRED_HOOKS=(guard-bash.sh read-guard.sh format-on-edit.sh comment-guard.sh stall-watch.sh loop-stop.sh quality-gate.sh)
 # Skills and plugins that older versions installed for every project. They may be in use, so
 # install and doctor only print the command that removes them.
 RETIRED_SKILLS=(emil-design-eng apple-design write-swift kotlin-tooling-java-to-kotlin appllama-app-design-skill appllama-usage)
 RETIRED_PLUGINS=(expo@claude-plugins-official skills@swmansion)
-# "strict" turns the quality gate on; anything else, or no file, is light. The gate reads it too.
-MODE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/momotombo-harness/mode"
+# The agent commits, pushes, or opens a PR in the repositories under this folder only when the user
+# asks (global/AGENTS.md says so too). `harness hold` backs that with local permission rules.
+HELD_ROOT="$HOME/BN"
 
 DRY_RUN=false
+HOLD=list
 FORCE=false
 ASSUME_YES=false
 backup_path=""
@@ -164,11 +167,6 @@ mappings() {
     for item in "$HARNESS_DIR"/global/claude/rules/*.md; do
         [ -f "$item" ] && printf '%s\t%s\n' "$item" "$CLAUDE_HOME/rules/$(basename "$item")"
     done
-    for item in "$HARNESS_DIR"/global/hooks/*; do
-        [ -f "$item" ] || continue
-        printf '%s\t%s\n' "$item" "$CLAUDE_HOME/hooks/$(basename "$item")"
-        $codex && printf '%s\t%s\n' "$item" "$CODEX_HOME/hooks/$(basename "$item")"
-    done
     if $codex; then
         printf '%s\t%s\n' "$HARNESS_DIR/global/AGENTS.md" "$CODEX_HOME/AGENTS.md"
         for item in "$HARNESS_DIR"/global/codex/agents/*.toml; do
@@ -205,12 +203,12 @@ stale_links() {
 
 # ----------------------------------------------------------------- settings merges
 
-# Merge a versioned JSON file into a live one. Repo keys win, permission lists are unioned,
-# and hook entries are appended to each event's existing list (other tools' hooks are kept).
+# Merge the versioned settings (if given) into a live JSON file. Repo keys win, permission lists are
+# unioned, and hooks stay as they are, except the harness's own retired ones, which go away.
 merge_json() {
     local repo_file="$1" dest="$2"
-    [ -f "$repo_file" ] || return 0
-    local current="{}" kind
+    local current="{}" repo="{}" kind
+    [ -z "$repo_file" ] || [ ! -f "$repo_file" ] || repo=$(cat "$repo_file")
     if [ -L "$dest" ] && [ ! -e "$dest" ]; then
         warn "$(pretty "$dest") is a broken symlink; left unchanged (point it at a real file, then re-run)"
         return 0
@@ -224,31 +222,32 @@ merge_json() {
             other) warn "$(pretty "$dest") is not a JSON object; left unchanged"; return 0 ;;
             invalid) warn "$(pretty "$dest") is not valid JSON; left unchanged"; return 0 ;;
         esac
+    elif [ -z "$repo_file" ]; then
+        return 0
     fi
-    local merged script scripts=("${RETIRED_HOOKS[@]}")
-    for script in "$HARNESS_DIR"/global/hooks/*; do
-        [ -f "$script" ] && scripts+=("$(basename "$script")")
-    done
-    merged=$(jq -n --argjson cur "$current" --slurpfile repo "$repo_file" '
-        def scripts: [ (. // "") | scan("[A-Za-z0-9_.-]+\\.sh\\b") ];
-        $repo[0] as $r
-        | ([ ($r.hooks // {})[][] | .hooks[]?.command | scripts[] ] + $ARGS.positional | unique) as $managed
-        | ($cur * ($r | del(.hooks)))
-        | reduce ((($cur.hooks // {}) + ($r.hooks // {})) | keys[]) as $event (.;
-            .hooks[$event] = ([ ($cur.hooks[$event] // [])[]
-                    | if (.hooks | type) == "array"
-                      then .hooks |= map(select(.command | scripts | any(.[]; . as $s | $managed | index($s)) | not))
-                      else . end
-                    | select(.hooks != []) ]
-                + ($r.hooks[$event] // [])))
-        | if (.hooks | type) == "object" then .hooks |= with_entries(select(.value != [])) else . end
+    local merged
+    merged=$(jq -n --argjson cur "$current" --argjson repo "$repo" '
+        def retired: (. // "") as $c | any($ARGS.positional[]; . as $s
+            | $c | test("\\.(claude|codex)/hooks/" + ($s | gsub("\\."; "\\.")) + "([^A-Za-z0-9_.-]|$)"));
+        ($cur * $repo)
+        | if (.hooks | type) == "object" then .hooks |= (with_entries(
+            if (.value | type) == "array" then .value |= map(
+                if (.hooks | type) == "array"
+                then (.hooks | length) as $n | .hooks |= map(select(.command | retired | not))
+                    | select($n == 0 or .hooks != [])
+                else . end) else . end)
+            | with_entries(select(.value != []))) else . end
         | reduce ("allow", "ask", "deny") as $k (.;
-            (($cur.permissions[$k] // []) + ($r.permissions[$k] // []) | unique) as $list
-            | if ($list | length) > 0 then .permissions[$k] = $list else . end)' --args "${scripts[@]}")
+            (($cur.permissions[$k] // []) + ($repo.permissions[$k] // []) | unique) as $list
+            | if ($list | length) > 0 then .permissions[$k] = $list else . end)' --args "${RETIRED_HOOKS[@]}")
     if [ ! -L "$dest" ] && [ -f "$dest" ] && [ "$(jq -S . <<<"$merged")" = "$(jq -S . "$dest")" ]; then
         return 0
     fi
-    if $DRY_RUN; then dry "would merge $(basename "$repo_file") into $(pretty "$dest")"; return 0; fi
+    if $DRY_RUN; then
+        if [ -n "$repo_file" ]; then dry "would merge $(basename "$repo_file") into $(pretty "$dest")"
+        else dry "would remove the retired harness hooks from $(pretty "$dest")"; fi
+        return 0
+    fi
     # Never write through a symlink (e.g. into a dotfiles repo): back up the link, then
     # replace it with a regular file, so `undo` brings back the link and its untouched target.
     [ -e "$dest" ] && backup_item "$dest"
@@ -332,9 +331,9 @@ cmd_install() {
     merge_json "$HARNESS_DIR/global/claude/settings.json" "$CLAUDE_HOME/settings.json"
     install_skill_packs
     if codex_installed; then
-        merge_json "$HARNESS_DIR/global/codex/hooks.json" "$CODEX_HOME/hooks.json"
+        merge_json "" "$CODEX_HOME/hooks.json"
     else
-        skip "Codex not found; its links and hooks were skipped (install Codex, then re-run)"
+        skip "Codex not found; its links were skipped (install Codex, then re-run)"
     fi
 
     while read -r link; do
@@ -342,37 +341,104 @@ cmd_install() {
         if $DRY_RUN; then dry "would remove broken link $(pretty "$link")"; else rm "$link"; ok "removed broken link $(pretty "$link")"; fi
     done < <(stale_links)
     report_retired
+    report_held || true
 
     $DRY_RUN || report_backup
     echo ""
     if $DRY_RUN; then echo "Run without --dry-run to apply."; return 0; fi
-    echo "Mode: $(current_mode) (change it with: harness mode light|strict)"
     echo "Done. Run 'harness doctor' to check the setup."
 }
 
-current_mode() {
-    if [ "$(cat "$MODE_FILE" 2>/dev/null)" = strict ]; then echo strict; else echo light; fi
+# Where a session can start under HELD_ROOT: the folder itself, every repository or worktree in it
+# (also behind a linked subfolder), and the plain folders that lead to one.
+held_dirs() {
+    local root link path
+    [ -d "$HELD_ROOT" ] || return 0
+    {
+        echo "$HELD_ROOT"
+        {
+            echo "$HELD_ROOT"
+            for link in "$HELD_ROOT"/*; do [ ! -L "$link" ] || [ ! -d "$link" ] || echo "$link"; done
+        } | while IFS= read -r root; do
+            find -H "$root" \( -name node_modules -o -name Pods -o -name vendor \) -prune -o -name .git -print -prune 2>/dev/null
+        done | sed 's|/\.git$||' | while IFS= read -r path; do
+            echo "$path"
+            # Inside another repository (a submodule), the folders above belong to that repository.
+            while path=$(dirname "$path"); [ "${#path}" -gt "${#HELD_ROOT}" ] && [ ! -e "$path/.git" ]; do echo "$path"; done
+        done
+    } | LC_ALL=C sort -u
 }
 
-cmd_mode() {
-    case "${1:-status}" in
-        light|strict)
-            mkdir -p "$(dirname "$MODE_FILE")"
-            echo "$1" > "$MODE_FILE"
-            cmd_mode status ;;
-        status)
-            case "$(current_mode)" in
-                light) echo "light: the quality gate is off; the guard hooks still block real damage" ;;
-                strict) echo "strict: the quality gate runs the project's fast check when the agent stops, up to 2 rounds" ;;
-            esac
-            case "${MOMOTOMBO_GATE:-}" in
-                "") ;;
-                off) echo "MOMOTOMBO_GATE=off is set and wins: the quality gate is off" ;;
-                *) echo "MOMOTOMBO_GATE=$MOMOTOMBO_GATE is set and wins: the quality gate is on" ;;
-            esac ;;
-        -h|--help|help) cmd_help ;;
-        *) die "unknown mode: $1 (use light, strict, or status)" ;;
-    esac
+held_ready() {
+    jq -e --slurpfile want "$HARNESS_DIR/project/held-settings.json" \
+        '$want[0].permissions.ask - (.permissions.ask // []) == []' "$1/.claude/settings.local.json" >/dev/null 2>&1
+}
+
+held_gaps() {
+    local dir
+    held_dirs | while IFS= read -r dir; do held_ready "$dir" || echo "$dir"; done
+}
+
+# Adds (+) or removes (-) exactly the rules in held-settings.json; the rest of the file stays.
+# Not a backup for `undo`, which restores the last install: `hold --remove` is the way back.
+held_write() {
+    local op="$1" file="$2" merged
+    if [ -L "$file" ]; then warn "$(pretty "$file") is a symlink; left unchanged"; return 1; fi
+    if ! merged=$({ if [ -s "$file" ]; then cat "$file"; else echo '{}'; fi; } | jq -s --arg op "$op" --slurpfile held "$HARNESS_DIR/project/held-settings.json" '
+        if length == 1 and (.[0] | type) == "object" then .[0] else error("not an object") end
+        | $held[0].permissions.ask as $rules
+        | .permissions.ask = (((.permissions.ask // []) - $rules) + (if $op == "+" then $rules else [] end))
+        | if .permissions.ask == [] then del(.permissions.ask) else . end
+        | if .permissions == {} then del(.permissions) else . end' 2>/dev/null); then
+        warn "$(pretty "$file") is not a valid JSON object; left unchanged"; return 1
+    fi
+    if [ "$merged" = "{}" ]; then rm -f "$file"; return 0; fi
+    mkdir -p "$(dirname "$file")"
+    printf '%s\n' "$merged" > "$file"
+}
+
+cmd_hold() {
+    local dir local_file=.claude/settings.local.json exclude total=0 gaps=0
+    command -v jq >/dev/null || die "jq is required (brew install jq)"
+    [ -d "$HELD_ROOT" ] || { skip "no $(pretty "$HELD_ROOT") on this machine"; return 0; }
+    if [ "$HOLD" = remove ]; then
+        while IFS= read -r dir; do
+            [ -f "$dir/$local_file" ] || continue
+            if $DRY_RUN; then dry "would remove the ask rules from $(pretty "$dir")"; continue; fi
+            if held_write - "$dir/$local_file"; then ok "$(pretty "$dir"): ask rules removed"; else gaps=1; fi
+        done < <(held_dirs)
+        return "$gaps"
+    fi
+    echo "Where the agent must ask before a commit, a push, or a PR:"
+    while IFS= read -r dir; do
+        total=$((total + 1))
+        if held_ready "$dir"; then ok "$(pretty "$dir")"; continue; fi
+        if [ "$HOLD" != apply ] || $DRY_RUN; then gaps=$((gaps + 1)); skip "$(pretty "$dir"): no ask rules yet"; continue; fi
+        if git -C "$dir" ls-files --error-unmatch "$local_file" >/dev/null 2>&1; then
+            gaps=$((gaps + 1))
+            warn "$(pretty "$dir"): $local_file is versioned there; left unchanged. Until that repository stops versioning it, only the instructions hold commits back"
+            continue
+        fi
+        # The rules stay on this machine: exclude the file in the clone, never in its .gitignore.
+        if git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 && ! git -C "$dir" check-ignore -q "$local_file"; then
+            exclude=$(cd "$dir" && git rev-parse --git-path info/exclude)
+            case "$exclude" in /*) ;; *) exclude="$dir/$exclude" ;; esac
+            mkdir -p "$(dirname "$exclude")"
+            printf '\n%s\n' "$local_file" >> "$exclude"
+        fi
+        if held_write + "$dir/$local_file"; then ok "$(pretty "$dir") (ask rules added)"; else gaps=$((gaps + 1)); fi
+    done < <(held_dirs)
+    echo ""
+    if [ "$gaps" -eq 0 ]; then echo "$total of $total ask first."
+    elif [ "$HOLD" = apply ] && ! $DRY_RUN; then echo "$gaps of $total still have no ask rules."; return 1
+    else echo "$gaps of $total have no ask rules. Check the list, then run: harness hold --apply"
+    fi
+}
+
+report_held() {
+    local count
+    count=$(held_gaps | grep -c . || true)
+    [ "$count" -eq 0 ] || { fail "$count folder(s) in $(pretty "$HELD_ROOT") have no ask rules, so only the instructions hold commits back (see: harness hold)"; return 1; }
 }
 
 cmd_status() {
@@ -416,49 +482,22 @@ cmd_doctor() {
     cmd_status || status=1
     echo ""
     echo "${BOLD}Settings${RESET}"
-    if [ -f "$CLAUDE_HOME/settings.json" ] && jq -e '.hooks.PostToolUse[]?.hooks[]? | select((.command // "" | contains("stall-watch.sh")) and .asyncRewake == true)' "$CLAUDE_HOME/settings.json" >/dev/null 2>&1; then
-        ok "Claude stall watcher enabled"
-    else
-        fail "Claude stall watcher not enabled (run: harness install)"; status=1
-    fi
-    command -v lsof >/dev/null || warn "lsof missing; the stall watcher can't see background commands"
-    local event script label
-    while IFS='|' read -r event script label; do
-        if [ -f "$CLAUDE_HOME/settings.json" ] && jq -e --arg e "$event" --arg s "$script" '.hooks[$e][]?.hooks[]?.command | select(contains($s))' "$CLAUDE_HOME/settings.json" >/dev/null 2>&1; then
-            ok "Claude $label enabled"
-        else
-            fail "Claude $label not enabled (run: harness install)"; status=1
-        fi
-    done <<'EOF'
-PreToolUse|guard-bash.sh|guard hook
-PostToolUse|format-on-edit.sh|format-on-edit hook
-Stop|loop-stop.sh|loop hook
-Stop|quality-gate.sh|quality gate
-SessionStart|quality-gate.sh|quality gate snapshot
-EOF
-    local file
+    local file script left=false
     for file in "$CLAUDE_HOME/settings.json" "$CODEX_HOME/hooks.json"; do
         for script in "${RETIRED_HOOKS[@]}"; do
-            if grep -qsF "$script" "$file"; then
-                fail "$(pretty "$file") still runs $script, which no longer exists (run: harness install)"; status=1
+            if grep -qsE "\.(claude|codex)/hooks/$script([^A-Za-z0-9_.-]|\$)" "$file"; then
+                fail "$(pretty "$file") still runs $script, which no longer exists (run: harness install)"; status=1; left=true
             fi
         done
     done
-    ok "mode $(cmd_mode status)"
+    $left || ok "no retired harness hooks"
     local repo missing
     while IFS=$'\t' read -r repo missing; do
         if [ -n "${missing// /}" ]; then warn "skills from $repo missing: $missing(run: harness install)"; else ok "skills from $repo"; fi
     done < <(pack_gaps)
     report_retired
-    if ! codex_installed; then
-        skip "Codex not installed; its links and guard hook are skipped"
-    elif [ -f "$HARNESS_DIR/global/codex/hooks.json" ]; then
-        if jq -e '.hooks.PreToolUse[]?.hooks[]?.command | select(contains("guard-bash.sh"))' "$CODEX_HOME/hooks.json" >/dev/null 2>&1; then
-            ok "Codex guard hook enabled (approve it once in Codex with /hooks)"
-        else
-            fail "Codex guard hook not enabled (run: harness install)"; status=1
-        fi
-    fi
+    report_held || status=1
+    codex_installed || skip "Codex not installed; its links are skipped"
     return $status
 }
 
@@ -631,7 +670,7 @@ render_agents_md() {
         echo "**Fast check:** \`$fast\` runs the analysis and tests for what changed. Run it while working."
     else
         echo ""
-        echo "**Fast check:** TODO: name the quick check from this stack's kitchen (momotombo-mode), written as a command in backticks. In strict mode the quality gate runs it when an agent stops."
+        echo "**Fast check:** TODO: name the quick check from this stack's kitchen (momotombo-mode), written as a command in backticks."
     fi
     echo ""
     echo "The individual commands. Keep them in sync with the real scripts."
@@ -888,7 +927,7 @@ codex_tier() {
     esac
 }
 
-# The Codex column of the routing tables, e.g. "gpt-6-luna, low" or "session model, high".
+# The Codex column of the routing table, e.g. "gpt-6-luna, low" or "session model, high".
 codex_label() {
     local model effort
     read -r model effort <<<"$(codex_tier "$1")"
@@ -967,15 +1006,10 @@ check_suites() {
         case "$path" in
             tests/*.bats) echo "$path" ;;
             tests/evals/*) echo tests/evals.bats ;;
-            global/hooks/paths.sh) printf '%s\n' tests/gate.bats tests/evals.bats ;;
-            global/hooks/guard-bash.sh|global/hooks/secret-paths.sh) printf '%s\n' tests/hooks.bats tests/gate.bats ;;
-            global/hooks/read-guard.sh|global/claude/*) echo tests/hooks.bats ;;
-            global/hooks/quality-gate.sh|global/hooks/format-on-edit.sh) echo tests/gate.bats ;;
-            global/hooks/loop-stop.sh) printf '%s\n' tests/loop.bats tests/gate.bats ;;
-            global/hooks/stall-watch.sh) echo tests/stall-watch.bats ;;
-            global/codex/*) printf '%s\n' tests/codex.bats tests/hooks.bats ;;
-            bin/harness) printf '%s\n' tests/harness.bats tests/init.bats tests/loop.bats tests/gate.bats ;;
-            global/skill-packs.txt) printf '%s\n' tests/harness.bats tests/init.bats tests/loop.bats ;;
+            global/claude/*|global/skill-packs.txt|global/AGENTS.md|skills/*) echo tests/harness.bats ;;
+            global/codex/*) echo tests/codex.bats ;;
+            bin/harness) printf '%s\n' tests/harness.bats tests/init.bats ;;
+            project/held-settings.json) echo tests/harness.bats ;;
             project/*) echo tests/init.bats ;;
         esac
     done | sort -u | while IFS= read -r path; do
@@ -1004,7 +1038,7 @@ cmd_check() {
     if $list; then [ -z "$suites" ] || printf '%s\n' "$suites"; return 0; fi
 
     if command -v shellcheck >/dev/null; then
-        shellcheck bin/harness global/hooks/*.sh global/claude/statusline.sh tests/evals/*.sh || status=1
+        shellcheck bin/harness global/claude/statusline.sh tests/evals/*.sh || status=1
     else
         warn "shellcheck not found; skipped (brew install shellcheck)"
     fi
@@ -1084,14 +1118,11 @@ cmd_validate() {
         [ -f "$HARNESS_DIR/global/codex/agents/$(basename "$file" .md).toml" ] ||
             { fail "claude agent $(basename "$file" .md): missing Codex twin (run: harness codex-agents)"; errors=$((errors + 1)); }
     done
-    # The routing tables (global/AGENTS.md always, README.md when present) must list every
-    # agent with the model in its frontmatter and the Codex tier generated from it.
-    local doc rows row model listed
-    for doc in global/AGENTS.md README.md; do
-        if [ ! -f "$HARNESS_DIR/$doc" ]; then
-            [ "$doc" = README.md ] && continue
-            fail "$doc: missing"; errors=$((errors + 1)); continue
-        fi
+    # The routing table (in README.md, when present) must list every agent
+    # with the model in its frontmatter and the Codex tier generated from it.
+    [ -f "$HARNESS_DIR/global/AGENTS.md" ] || { fail "global/AGENTS.md: missing"; errors=$((errors + 1)); }
+    local doc=README.md rows row model listed
+    if [ -f "$HARNESS_DIR/$doc" ]; then
         rows=$(routing_rows "$HARNESS_DIR/$doc")
         while read -r listed; do
             [ -n "$listed" ] || continue
@@ -1115,15 +1146,15 @@ cmd_validate() {
             [ "$(cut -f3 <<<"$row")" = "$(codex_label "$model")" ] ||
                 { fail "$doc: routing table says $name runs on '$(cut -f3 <<<"$row")' in Codex; expected '$(codex_label "$model")'"; errors=$((errors + 1)); }
         done
-    done
+    fi
     for file in $(stack_docs "laravel expo"); do
         [ -f "$HARNESS_DIR/project/$file" ] || { fail "project/$file: missing seed doc"; errors=$((errors + 1)); }
     done
-    for file in "$HARNESS_DIR"/global/claude/settings.json "$HARNESS_DIR"/global/codex/hooks.json; do
-        [ -f "$file" ] || continue
-        jq -e . "$file" >/dev/null 2>&1 || { fail "${file#"$HARNESS_DIR"/}: invalid JSON"; errors=$((errors + 1)); }
-    done
-    for file in "$HARNESS_DIR"/bin/harness "$HARNESS_DIR"/global/hooks/* "$HARNESS_DIR"/global/claude/statusline.sh; do
+    file="$HARNESS_DIR/global/claude/settings.json"
+    [ ! -f "$file" ] || jq -e . "$file" >/dev/null 2>&1 || { fail "global/claude/settings.json: invalid JSON"; errors=$((errors + 1)); }
+    jq -e '.permissions.ask | length > 0' "$HARNESS_DIR/project/held-settings.json" >/dev/null 2>&1 ||
+        { fail "project/held-settings.json: missing or without ask rules"; errors=$((errors + 1)); }
+    for file in "$HARNESS_DIR"/bin/harness "$HARNESS_DIR"/global/claude/statusline.sh; do
         [ -f "$file" ] || continue
         bash -n "$file" 2>/dev/null || { fail "${file#"$HARNESS_DIR"/}: shell syntax error"; errors=$((errors + 1)); }
         [ -x "$file" ] || { fail "${file#"$HARNESS_DIR"/}: not executable"; errors=$((errors + 1)); }
@@ -1136,22 +1167,17 @@ cmd_help() {
 ${BOLD}harness${RESET}: the Momotombo agent harness for Claude Code and Codex
 
 Global layer (this machine):
-  harness install [--dry-run] [--force]   Link agents, skills, instructions, hooks; merge settings
+  harness install [--dry-run] [--force]   Link agents, skills, and instructions; merge settings
   harness status                          Show what is installed, missing, or broken
-  harness doctor                          Check tools, links, and hooks
+  harness doctor                          Check tools, links, and settings
   harness undo [--dry-run] [--yes]        Restore the files replaced by the last install
-  harness mode light|strict|status        light (default): no quality gate. strict: the gate runs the
-                                          fast check when the agent stops, up to 2 rounds.
-                                          MOMOTOMBO_GATE=on|off wins over the mode
+  harness hold [--apply|--remove]         List the repositories in ~/BN, where the agent must ask before
+                                          a commit, push, or PR (--apply, --remove: the local ask rules)
 
 Project layer (a product repository):
   harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-codely] [--dry-run]
                                           Add AGENTS.md, docs/ conventions, the Codely rule
                                           skill, and the stack's skills. Never overwrites.
-  harness loop start --max N --done "<command>" "<goal>"
-                                          Keep the agent working until <command> passes or N rounds
-  harness loop status | stop              Show or end the loop of the current repository
-                                          (a loop with no round in 12 hours is stale and ignored)
 
 Maintenance:
   harness check [--fast] [--list]         ShellCheck, validate, and the Bats suites (--fast: only the
@@ -1166,64 +1192,10 @@ Options:
 EOF
 }
 
-# Autonomous loops: the state lives outside the repository, one file per repository root, and
-# global/hooks/loop-stop.sh reads it each time the agent tries to stop.
-LOOP_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/momotombo-harness/loops"
-
-loop_file() {
-    local root
-    root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
-    echo "$LOOP_DIR/$(tr -c 'A-Za-z0-9._\n' '-' <<<"$root")-$(printf '%s' "$root" | cksum | cut -d' ' -f1).json"
-}
-
-loop_stale() { [ -n "$(find "$1" -mmin +720 2>/dev/null)" ]; }
-
-cmd_loop() {
-    local action="${1:-status}" file max="" done_command="" goal=""
-    [ $# -gt 0 ] && shift
-    file=$(loop_file)
-    case "$action" in
-        start)
-            while [ $# -gt 0 ]; do
-                case "$1" in
-                    --max) [ $# -ge 2 ] || die "--max needs a number"; max="$2"; shift ;;
-                    --done) [ $# -ge 2 ] || die "--done needs a command"; done_command="$2"; shift ;;
-                    -h|--help) cmd_help; return 0 ;;
-                    -*) die "unknown option: $1 (see: harness help)" ;;
-                    *) [ -z "$goal" ] || die "the goal must be one argument; quote the goal: harness loop start --max N --done \"<command>\" \"<goal>\""
-                       goal="$1" ;;
-                esac
-                shift
-            done
-            [[ "$max" =~ ^[0-9]+$ ]] && [ "$max" -ge 1 ] && [ "$max" -le 50 ] || die "--max must be a number from 1 to 50"
-            [ -n "$done_command" ] || die "--done needs the command that proves the goal is met (it must exit 0 only then)"
-            [ -n "$goal" ] || die "give the goal: harness loop start --max N --done \"<command>\" \"<goal>\""
-            [ ! -f "$file" ] || loop_stale "$file" || die "a loop is already running here (harness loop stop to end it)"
-            mkdir -p "$LOOP_DIR"
-            jq -n --arg goal "$goal" --arg check "$done_command" --argjson max "$max" --argjson started "$(date +%s)" \
-                '{goal: $goal, done: $check, max: $max, iteration: 0, started: $started}' > "$file"
-            ok "loop started: up to $max rounds, until \`$done_command\` passes" ;;
-        stop)
-            if [ -f "$file" ]; then rm "$file"; ok "loop stopped"; else skip "no loop running here"; fi ;;
-        status)
-            if [ ! -f "$file" ]; then echo "no loop running here"
-            elif loop_stale "$file"; then echo "stale loop: no round in 12 hours, so the Stop hook ignores it (harness loop stop to clear it)"
-            else jq -r '"round \(.iteration) of \(.max), until `\(.done)` passes\ngoal: \(.goal)"' "$file"
-            fi ;;
-        -h|--help|help) cmd_help ;;
-        *) die "unknown loop action: $action (use start, stop, or status)" ;;
-    esac
-}
-
 main() {
     local command="${1:-help}"
     [ $# -gt 0 ] && shift
-    if [ "$command" = loop ]; then cmd_loop "$@"; return; fi
     if [ "$command" = check ]; then cmd_check "$@"; return; fi
-    if [ "$command" = mode ]; then
-        [ $# -le 1 ] || die "unexpected argument: $2 (usage: harness mode light|strict|status)"
-        cmd_mode "$@"; return
-    fi
     while [ $# -gt 0 ]; do
         case "$1" in
             -n|--dry-run) DRY_RUN=true ;;
@@ -1233,6 +1205,7 @@ main() {
             --stack) [ $# -ge 2 ] || die "--stack needs a value (laravel, php, react, expo, go, rust, android, ios)"; STACKS="$2"; shift ;;
             --stack=*) STACKS="${1#--stack=}" ;;
             --no-codely) NO_CODELY=true ;;
+            --apply|--remove) [ "$command" = hold ] || die "$1 only goes with hold (see: harness help)"; HOLD="${1#--}" ;;
             -*) die "unknown option: $1 (see: harness help)" ;;
             *) [ "$command" = init ] && [ -z "$INIT_DIR" ] || die "unexpected argument: $1 (see: harness help)"; INIT_DIR="$1" ;;
         esac
@@ -1244,6 +1217,7 @@ main() {
         status) cmd_status ;;
         doctor) cmd_doctor ;;
         undo) cmd_undo ;;
+        hold) cmd_hold ;;
         validate) cmd_validate ;;
         codex-agents) cmd_codex_agents ;;
         help|-h|--help) cmd_help ;;

@@ -1,6 +1,5 @@
-# Momotombo harness command policy for Codex. The PreToolUse guard hook is the real enforcement:
-# prefix rules have no wildcards, so a flag after an arbitrary argument (git push origin x --force,
-# git commit -m x --no-verify) only the guard sees. These rules are the second line of defense.
+# Momotombo harness command policy for Codex. Prefix rules have no wildcards, so they miss a flag
+# after an arbitrary argument (git push origin x --force); the instructions cover that case.
 # Strictest match wins.
 
 prefix_rule(
@@ -30,7 +29,7 @@ prefix_rule(
 prefix_rule(
     pattern = ["git", "clean", ["-f", "--force", "-ff", "-fd", "-df", "-fx", "-xf", "-fX", "-Xf", "-fdx", "-fxd", "-dfx", "-dxf", "-xdf", "-xfd"], [".", "./", ":/", "*", "/"]],
     decision = "forbidden",
-    justification = "Deletes every untracked file. Name the path to clean. (A git clean with no path: the guard hook blocks it.)",
+    justification = "Deletes every untracked file. Name the path to clean.",
     match = [["git", "clean", "-fd", "."], ["git", "clean", "-fdx", ":/"]],
     not_match = [["git", "clean", "-n"], ["git", "clean", "-fd", "build"]],
 )

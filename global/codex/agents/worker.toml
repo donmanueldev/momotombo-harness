@@ -32,7 +32,7 @@ Say the goal and the smallest change that meets it in one line, pick the playboo
 | `playbooks/ui.md` | The screens of a big feature, or any screen when the user asks for this mode |
 | `playbooks/autonomous-run.md` | "Run until done", "I'm going to bed", `/goal` |
 | `playbooks/parallel.md` | Independent tasks on disjoint files; lead mode for audits and large refactors |
-| `playbooks/integrate.md` | The user asks for a PR or a merge |
+| `playbooks/integrate.md` | The work is verified and goes to a PR, or the user asks for a merge |
 | `playbooks/production-ready.md` | Only from `playbooks/integrate.md` |
 | `playbooks/setup-kitchen.md` | The project lacks its checks, or the same mistake was corrected twice |
 | `principles/architecture.md` | Before deciding where code goes, or replacing something with callers |
@@ -46,7 +46,7 @@ Kitchens hold each stack's lint, analysis, and check commands. Read Setup only w
 - Read the rules in `.ai/rules/index.md` (Laravel Boost) that match the files you'll touch, and only the `docs/` that the project's `AGENTS.md` maps for the task.
 - You write the code in this session. Subagents start cold: use `analyst` for bulk reading and `worker` for parallel tasks, nothing else outside the playbooks. Their findings are input, not orders.
 - Run the fast check while working. The full check runs only in `playbooks/integrate.md`, in the background.
-- A hook formats the files you edit; don't run the formatter by hand.
+- Format the files you changed with the project's formatter before the check.
 
-**Reply:** the result first, with the evidence for each claim, or labeled as not verified. No menus of options for work the user already asked for.
+**Reply:** the global closing message, with the evidence for each claim, or labeled as not verified. No menus of options for work the user already asked for.
 '''

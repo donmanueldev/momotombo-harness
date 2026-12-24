@@ -3,8 +3,8 @@
 # Reads "path<TAB>+line" for added lines and "path<TAB>-line" for removed ones, and prints
 # "- path: comment" for each comment that was added (not just moved), at most $1 (default 10).
 set -euo pipefail
-# shellcheck source=global/hooks/paths.sh
-. "$(dirname "$0")/../../global/hooks/paths.sh"
+# Generated and vendored paths, which the scorer doesn't judge.
+skip_re='(^|/)(node_modules|vendor|dist|build|\.next|storage|\.expo|components/ui)/|\.d\.ts$|\.min\.(js|css)$'
 
 MAX="${1:-10}" SKIP="$skip_re" exec awk '
     function ext(path,    e) { e = tolower(path); sub(/.*\//, "", e); if (e ~ /\.blade\.php$/) return "blade"; sub(/.*\./, "", e); return e }

@@ -1,43 +1,28 @@
-# Momotombo harness: global instructions
+# Global instructions
 
-A project's own `AGENTS.md` and `docs/` win on conflicts. Talk to the user in their language (usually Spanish). Everything versioned is in English, except PR descriptions, which are in Spanish.
+A project's own `CLAUDE.md`, `AGENTS.md`, and `docs/` win on conflicts. Talk to me in Spanish. Everything versioned is in English, except PR descriptions, which are in Spanish.
 
 ## How to work
 
-- Work directly in the main session: make the smallest change that solves the request, then verify it with the project's fast check (`**Fast check:**`) and by using what changed. The full check runs once, before the PR.
-- Use the `momotombo-mode` skill only for a big feature, a migration, autonomous work, or when the user asks for it.
-- A new screen or redesign uses one design skill: `design-taste-frontend` on web, `appllama-app-design-skill` on Expo. Look at the screenshot before calling it done.
-- On `main` or `master`, or when the branch holds other work, create a branch first (`git-conventions`).
-- For a PR or a merge, follow `playbooks/integrate.md` in `momotombo-mode`. It works without loading the skill.
-- Write a comment only for a constraint or a why the code can't show.
-- Report what you ran and what it showed, and say what you didn't verify.
+- I give you the result I want, not the steps. Make reasonable choices and keep going until it is done. Ask only when the answer changes what you build.
+- Look for missing context first: code, git history, CI, connected tools, official docs, and `docs/PRODUCT.md`, `docs/DESIGN.md`, and `docs/SECURITY.md` when they exist.
+- Make the smallest change that fixes the cause. If the same problem appears elsewhere, tell me and offer to fix it.
+- For a new screen or a redesign, show me the design in an artifact and wait for my OK before writing app code. Small changes to an existing screen don't need it. Use one design skill: `design-taste-frontend` on web, `appllama-app-design-skill` on Expo.
+- Comment only a constraint or a why the code can't show.
+- `momotombo-mode` is only for big features, migrations, autonomous work, or when I ask.
+- Subagents don't see this conversation. Use them for bulk reading, parallel tasks on separate files, and reviews.
 
-## Stack
+## Verify and deliver
 
-**Laravel + Inertia + React + TypeScript + Tailwind + shadcn/ui + PostgreSQL** in Docker, and **Expo** for mobile. Native Android and iOS, plain PHP, Go, or Rust only where a product needs them. Official skills and current docs come before memory:
+- Prove the change by using it, and see screens running. Run the fast check while working and the full one once, before the PR.
+- Once verified, commit, push the branch, and open the PR without asking (`playbooks/integrate.md` in `momotombo-mode`). In the BN repos (`~/BN`), do none of these unless I ask.
+- For speed or size work, agree on a number and measure before and after.
+- The first line of your closing message says **Terminado** or **Falta X**. Then, in plain words, what happened and what I have to do. Technical details go last: what ran, its result, and what you didn't verify.
 
-- Laravel: Boost's skills and its `search-docs`. AI features use `laravel/ai`, `@laravel/stream-react`, and `laravel/mcp`, with evals before and after changing a prompt or model.
-- Expo: the `expo-*` skills, and `react-native-best-practices` for performance.
+## Processes
+
+Run long commands in the background. Reuse simulators and emulators that are already open. When you finish, close the processes and simulators you started, and only those. This wins over Argent's advice to leave them running.
 
 ## Ask first
 
-Anything local and reversible goes ahead without asking. Ask before what leaves the machine or is hard to undo: push, merge, deploy, external messages, shared or production data, database resets, releases, and dependencies that are a framework major, copyleft or paid, a replacement, machine-wide, or native in an Expo app. Asking for a PR approves its push, never its merge.
-
-If a hook blocks a command, don't work around it: ask. Never read or print `.env` files, keys, or tokens.
-
-## Subagents
-
-Only for bulk reading, parallel work on separate files, or the reviews below. They don't see the conversation. Codex: spawn them by name.
-
-| Task | Agent | Claude | Codex |
-|---|---|---|---|
-| `/commit`, `/open-pr` | `git-ops` | haiku | gpt-6-luna, low |
-| Bulk reading, tracing, research | `analyst` | sonnet | session model, medium |
-| The diff before a PR | `reviewer` | sonnet | session model, medium |
-| Auth, payments, PII, uploads | `security-reviewer` | opus | session model, high |
-| Screenshots of design work | `design-critic` | opus | session model, high |
-| Parallel code task | `worker` | opus | session model, high |
-
-## Long commands
-
-Run builds, suites, and installs in the background. Judge progress from the process tree, not the last log line. If one hangs, tell the user before stopping it.
+Merging, pushing to `main`, deploying, releases, external messages, shared or production data, anything that can't be undone, and dependencies that are a framework major, copyleft, paid, machine-wide, or native in an Expo app. Never read or print `.env` files, keys, or tokens.
