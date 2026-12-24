@@ -1,6 +1,10 @@
 #!/usr/bin/env bats
 # Tests for bin/harness global-layer commands, run against a fake HOME and a fake harness checkout.
 
+setup_file() {
+    "$BATS_TEST_DIRNAME/../bin/harness" help >/dev/null # builds the CLI once, before any test copies it
+}
+
 setup() {
     PROJECT_DIR="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
     TEST_TMP="$(cd "$(mktemp -d)" && pwd -P)"
@@ -11,6 +15,7 @@ setup() {
     mkdir -p "$HOME" "$CODEX_HOME" "$REPO/bin" "$REPO/skills/demo" "$REPO/global/claude/agents" "$REPO/global/codex/agents" \
              "$REPO/global/claude/rules" "$REPO/global/codex/rules"
     cp "$PROJECT_DIR/bin/harness" "$REPO/bin/harness"
+    cp -R "$PROJECT_DIR/.build" "$REPO/.build"
     cp -R "$PROJECT_DIR/project" "$REPO/project"
     printf -- '---\nname: demo\ndescription: Demo skill\nlicense: MIT\nmetadata:\n  version: "1.0.0"\n---\nBody\n' > "$REPO/skills/demo/SKILL.md"
     printf -- '---\nname: git-ops\ndescription: Git\nmodel: haiku\n---\nBody\n' > "$REPO/global/claude/agents/git-ops.md"
@@ -600,6 +605,49 @@ snapshot() {
     echo "# change" >> "$REPO/bin/harness"
     run harness check --fast --list
     [[ "$output" == $'tests/harness.bats\ntests/init.bats' ]] || { echo "$output"; return 1; }
+
+    git -C "$REPO" checkout -q bin/harness skills
+    mkdir -p "$REPO/internal/cli"
+    echo "package cli" > "$REPO/internal/cli/new.go"
+    touch -t 200001010000 "$REPO/internal/cli/new.go" "$REPO/internal/cli" "$REPO/internal" # older than the build
+    run harness check --fast --list
+    [[ "$output" == $'tests/harness.bats\ntests/init.bats' ]] || { echo "$output"; return 1; }
+}
+
+@test "the command builds itself when its source changes, and only then" {
+    mkdir -p "$REPO/cmd/harness"
+    printf 'module example.com/x\n\ngo 1.23\n' > "$REPO/go.mod"
+    printf 'package main\n\nfunc main() { println("first") }\n' > "$REPO/cmd/harness/main.go"
+    rm -r "$REPO/.build"
+    run harness
+    [[ "$status" -eq 0 && "$output" == first ]] || { echo "$output"; return 1; }
+
+    echo "not a program" > "$REPO/.build/marker"
+    run harness
+    [[ "$output" == first && "$(ls "$REPO/.build")" == $'harness\nmarker' ]] || { echo "$output"; return 1; }
+
+    printf 'package main\n\nfunc main() { println("second") }\n' > "$REPO/cmd/harness/main.go"
+    touch -t 203001010000 "$REPO/cmd/harness/main.go"
+    run harness
+    [[ "$output" == second ]] || { echo "$output"; return 1; }
+
+    # A source that doesn't compile stops the command, instead of running the old build.
+    echo "broken" > "$REPO/cmd/harness/main.go"
+    touch -t 203001010000 "$REPO/cmd/harness/main.go"
+    run harness
+    [[ "$status" -ne 0 && "$output" != *second* ]] || { echo "$output"; return 1; }
+}
+
+@test "without Go, a build that is up to date still runs, and a missing one says what to install" {
+    # Only what the launcher needs, so no Go of this machine is on the PATH.
+    mkdir -p "$TEST_TMP/bin"
+    for tool in bash dirname readlink find git; do ln -s "$(command -v "$tool")" "$TEST_TMP/bin/$tool"; done
+    PATH="$TEST_TMP/bin" run "$REPO/bin/harness" help
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+
+    rm -r "$REPO/.build"
+    PATH="$TEST_TMP/bin" run "$REPO/bin/harness" help
+    [[ "$status" -eq 1 && "$output" == *"needs Go"*"brew install go"* ]] || { echo "$output"; return 1; }
 }
 
 @test "check --help prints the help, and the retired commands are gone" {

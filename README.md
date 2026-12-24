@@ -37,7 +37,7 @@ harness install                            harness init
 
 ## Setup
 
-Requirements: macOS, `git`, `jq`, Node 22+ (for `npx`), and Claude Code and/or Codex. Without Codex, `install` and `doctor` skip its links.
+Requirements: macOS, `git`, `jq` (the status line uses it), Go 1.23+ (`brew install go`), Node 22+ (for `npx`), and Claude Code and/or Codex. Without Codex, `install` and `doctor` skip its links.
 
 ```bash
 git clone git@github.com:donmanueldev/momotombo-harness.git ~/momotombo-harness
@@ -45,6 +45,8 @@ git clone git@github.com:donmanueldev/momotombo-harness.git ~/momotombo-harness
 ~/momotombo-harness/bin/harness install             # apply; then `harness` is on your PATH
 harness doctor
 ```
+
+The CLI is one Go binary with no dependencies outside the standard library. `bin/harness` builds it on your machine into `.build/` the first time, and again when its source changes, such as after a `git pull`. No binary is published. Without Go it says what to install.
 
 `install` never deletes your data:
 - A file that differs from the harness is kept, unless you pass `--force`. With `--force` it is backed up first.
@@ -162,7 +164,7 @@ harness undo [--dry-run] [--yes]        restore what the last install replaced
 harness hold [--apply|--remove]         the repositories in ~/BN, where the agent must ask before a commit, push, or PR
 harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-codely] [--dry-run]
 harness cloud check [dir]               Nube, Mixto, or Solo Mac, why, and what is missing (a folder of projects: a table)
-harness check [--fast] [--list]         ShellCheck, validate, and Bats: what CI runs (--fast: suites for changed files)
+harness check [--fast] [--list]         ShellCheck, validate, gofmt, go vet, go test, and Bats: what CI runs (--fast: suites for changed files)
 harness validate                        skills, agents, settings, and script syntax
 harness codex-agents                    regenerate Codex agents from the Claude ones
 ```
@@ -176,8 +178,9 @@ global/codex/            Codex agents (generated) and .rules
 global/skill-packs.txt   skills from other authors for any project (Matt Pocock, Emil Kowalski, taste-skill, unslop, agent-browser), installed by `harness install`
 skills/                  → ~/.claude/skills and ~/.agents/skills
 project/                 what `harness init` copies (docs/ seeds, stacks/ lint configs, claude/ for cloud sessions) and the skills it adds per stack (skill-packs.txt)
-bin/harness              the CLI (bash + jq)
-tests/                   Bats suites; CI runs them on macOS
+bin/harness              the command: builds the Go CLI when its source changed, then runs it
+cmd/harness, internal/   the CLI (Go, standard library only) and its unit tests
+tests/                   Bats suites, the contract of the CLI; CI runs them on macOS
 tests/evals/             before/after evals of the harness on a real product repo (by hand; costs tokens)
 ```
 

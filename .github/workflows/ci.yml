@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   test:
-    # macOS matches the machines the harness is installed on (BSD userland, bash 3.2, /usr/bin/jq).
+    # macOS matches the machines the harness is installed on (BSD userland, bash 3.2, /usr/bin/jq). Go comes with the image.
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -22,5 +22,5 @@ jobs:
       - name: Install Bats and ShellCheck
         run: brew install bats-core shellcheck
 
-      - name: Check (ShellCheck, validate, Bats)
+      - name: Check (ShellCheck, validate, gofmt, go vet, go test, Bats)
         run: bin/harness check
