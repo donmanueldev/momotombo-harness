@@ -954,6 +954,11 @@ cmd_check() {
     return $status
 }
 
+user_only_skill() {
+    local file="$HARNESS_DIR/skills/$1/SKILL.md"
+    [ -f "$file" ] && grep -q '^disable-model-invocation: true$' < <(frontmatter "$file")
+}
+
 cmd_validate() {
     local errors=0 file dir name fm
     for dir in "$HARNESS_DIR"/skills/*/; do
@@ -966,6 +971,9 @@ cmd_validate() {
         grep -q '^license: .' <<<"$fm" || { fail "skills/$name: missing 'license'"; errors=$((errors + 1)); }
         awk '/^metadata:/{on=1; next} on && /^  version: ([0-9]+\.[0-9]+\.[0-9]+|"[0-9]+\.[0-9]+\.[0-9]+")$/{found=1} /^[^ ]/{on=0} END{exit !found}' <<<"$fm" ||
             { fail "skills/$name: missing 'metadata.version' (semver)"; errors=$((errors + 1)); }
+        if user_only_skill "$name" && ! grep -qs '^  allow_implicit_invocation: false$' "$dir/agents/openai.yaml"; then
+            fail "skills/$name: only the user starts it in Claude; say the same for Codex in agents/openai.yaml"; errors=$((errors + 1))
+        fi
     done
     local mode="$HARNESS_DIR/skills/momotombo-mode" ref
     if [ -f "$mode/SKILL.md" ]; then
@@ -990,6 +998,10 @@ cmd_validate() {
             [ -n "$skill" ] || continue
             [ -f "$HARNESS_DIR/skills/$skill/SKILL.md" ] ||
                 { fail "claude agent $name: preloads missing skill '$skill'"; errors=$((errors + 1)); }
+            # Claude Code can't preload a skill only the user may start: the agent would run without it.
+            if user_only_skill "$skill"; then
+                fail "claude agent $name: preloads '$skill', which has disable-model-invocation"; errors=$((errors + 1))
+            fi
         done < <(preloaded_skills "$fm")
     done
     for file in "$HARNESS_DIR"/global/codex/agents/*.toml; do

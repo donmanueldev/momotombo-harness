@@ -373,6 +373,31 @@ snapshot() {
     ! grep -q '^sandbox_mode' "$REPO/global/codex/agents/git-ops.toml" || return 1
 }
 
+@test "validate rejects an agent that preloads a skill only the user may start" {
+    printf -- '---\nname: demo\ndescription: Demo skill\ndisable-model-invocation: true\nlicense: MIT\nmetadata:\n  version: "1.0.0"\n---\nBody\n' > "$REPO/skills/demo/SKILL.md"
+    run harness validate
+    [[ "$status" -ne 0 && "$output" == *"skills/demo"*"agents/openai.yaml"* ]] || { echo "$output"; return 1; }
+    mkdir -p "$REPO/skills/demo/agents"
+    printf 'policy:\n  allow_implicit_invocation: false\n' > "$REPO/skills/demo/agents/openai.yaml"
+    run harness validate
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    printf -- '---\nname: git-ops\ndescription: Git\nmodel: haiku\nskills:\n  - demo\n---\nBody\n' > "$REPO/global/claude/agents/git-ops.md"
+    harness codex-agents
+    run harness validate
+    [[ "$status" -ne 0 && "$output" == *"git-ops: preloads 'demo', which has disable-model-invocation"* ]] || { echo "$output"; return 1; }
+}
+
+@test "only the user starts commit and open-pr, and git-ops still gets git-conventions" {
+    for skill in commit open-pr; do
+        grep -q '^disable-model-invocation: true$' "$PROJECT_DIR/skills/$skill/SKILL.md" || return 1
+        grep -q '^agent: git-ops$' "$PROJECT_DIR/skills/$skill/SKILL.md" || return 1
+        grep -q '^  allow_implicit_invocation: false$' "$PROJECT_DIR/skills/$skill/agents/openai.yaml" || return 1
+    done
+    ! grep -q '^disable-model-invocation' "$PROJECT_DIR/skills/git-conventions/SKILL.md" || return 1
+    grep -q '^  - git-conventions$' "$PROJECT_DIR/global/claude/agents/git-ops.md" || return 1
+    grep -q 'Conventional Commits in English' "$PROJECT_DIR/global/codex/agents/git-ops.toml" || return 1
+}
+
 @test "the reviewer can only read, in Claude and in Codex" {
     grep -q '^tools: Read, Grep, Glob$' "$PROJECT_DIR/global/claude/agents/reviewer.md" || return 1
     grep -q '^sandbox_mode = "read-only"$' "$PROJECT_DIR/global/codex/agents/reviewer.toml" || return 1
