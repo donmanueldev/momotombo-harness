@@ -29,7 +29,7 @@ metadata:
 
 ## Branches
 
-- Never commit or merge on `main`. Local commits and merges on `develop` are fine for a small change; its remote is only updated through a PR. Everything else gets a branch, following Git Flow: `feature/*`, `bugfix/*`, `hotfix/*`, `chore/*`, `docs/*`, `refactor/*`.
+- Never commit or merge on `main`. Local commits and merges on `develop` are fine for a small change; its remote is only updated through a PR, so for a PR from `develop` create the branch first. Everything else gets a branch, following Git Flow: `feature/*`, `bugfix/*`, `hotfix/*`, `chore/*`, `docs/*`, `refactor/*`.
 - Derive the commit type from what the diff does (`feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `chore`); the branch prefix is only a hint. The PR type is the type of its main change.
 
 ## Pull requests (`gh pr create`)

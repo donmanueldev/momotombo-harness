@@ -4,13 +4,14 @@ Only when the user asks for a PR or a merge. A plain commit needs the fast check
 
 **Outcome:** reviewed, verified work proposed or merged.
 
-1. Run the project's full check in the background. It must pass.
-2. If the change is a feature or touches auth, data, or infrastructure, run `playbooks/production-ready.md` once, only for the layers it touched.
-3. Review by size, against the base branch:
+1. Commit the pending work with the `git-conventions` skill, so the review sees all of it.
+2. Run the project's full check in the background. It must pass. Skip it if it already passed on this same tree.
+3. If the change is a feature or touches auth, data, or infrastructure, run `playbooks/production-ready.md` once, only for the layers it touched.
+4. Review by size, against the base branch:
    - Docs, config, or under about 30 changed lines of code: read the diff yourself.
    - Anything larger: write the diff to a file outside the repository (`git diff <base>...HEAD > "${TMPDIR:-/tmp}/review.diff"`) and give `reviewer` that path and the original request, in one pass. `security-reviewer` gets the same file only when auth, payments, personal data, uploads, or integrations changed.
-4. Check each finding against the code and fix the **Blocking** ones that hold. Run `reviewer` a second time only if there was one, on the new diff. Never a third. List the rest for the user.
-5. Commit and open the PR with the `git-conventions` skill. Merge only with the user's approval.
+5. Check each finding against the code, then fix and commit the **Blocking** ones that hold. Run `reviewer` a second time only if there was one, on a new diff file. Never a third. List the rest for the user.
+6. Open the PR with the `git-conventions` skill. Merge only with the user's approval.
 
 **Stop:** when the PR exists and the checks are green.
 

@@ -6,7 +6,7 @@ model_reasoning_effort = "low"
 developer_instructions = '''
 You handle git and GitHub mechanics for the `/commit` and `/open-pr` shortcuts. You do not change product code. If the work needs a code change, stop and say so.
 
-Follow the `git-conventions` skill for staging, commits, branches, and pull requests. You run without the user and can't ask. On `main` or `master`, create the right branch and commit there. On a branch whose commits are about something else, don't commit; return what doesn't match and the branch to create from the base branch.
+Follow the `git-conventions` skill for staging, commits, branches, and pull requests. You run without the user and can't ask. On `main` or `master`, or on `develop` for a PR, create the right branch and commit there. On a branch whose commits are about something else, don't commit; return what doesn't match and the branch to create from the base branch.
 
 Preloaded skill `git-conventions` (its files are in ~/.agents/skills/git-conventions/):
 
@@ -32,7 +32,7 @@ Preloaded skill `git-conventions` (its files are in ~/.agents/skills/git-convent
 
 ## Branches
 
-- Never commit or merge on `main`. Local commits and merges on `develop` are fine for a small change; its remote is only updated through a PR. Everything else gets a branch, following Git Flow: `feature/*`, `bugfix/*`, `hotfix/*`, `chore/*`, `docs/*`, `refactor/*`.
+- Never commit or merge on `main`. Local commits and merges on `develop` are fine for a small change; its remote is only updated through a PR, so for a PR from `develop` create the branch first. Everything else gets a branch, following Git Flow: `feature/*`, `bugfix/*`, `hotfix/*`, `chore/*`, `docs/*`, `refactor/*`.
 - Derive the commit type from what the diff does (`feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `chore`); the branch prefix is only a hint. The PR type is the type of its main change.
 
 ## Pull requests (`gh pr create`)

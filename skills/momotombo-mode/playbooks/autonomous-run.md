@@ -4,11 +4,11 @@ For "run until done", "I'm going to bed", or a long task whose goal a command ca
 
 **Outcome:** the goal met, proven by a command, without the user in the loop.
 
-1. Pick the command that fails today and passes only when the work is done (a test file, the full check, a script), and run it once to see it fail. If no command can check the goal, do the task with its playbook instead.
+1. Pick the command that fails today and passes only when the work is done (the tests of the feature, a script, the full check only when the goal is the whole project), and run it once to see it fail. If no command can check the goal, do the task with its playbook instead.
 2. Write a `/goal` with that command and a limit:
 
    ```
-   /goal `composer check` exits 0 and its output is shown in the last message, with no test skipped, deleted, or loosened, or stop after 20 turns
+   /goal `php artisan test --filter=Checkout` exits 0 and its output is shown in the last message, with no test skipped, deleted, or loosened, or stop after 20 turns
    ```
 
    A small model judges the condition after every turn and only reads the conversation, so name an output it can see, and always print it. The limit is part of the condition. `/goal` only works as a message of its own: set it yourself if the session has a tool for it; otherwise give the user the exact line and start working. Headless: `claude -p "/goal …"`.

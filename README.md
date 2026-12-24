@@ -101,7 +101,7 @@ harness mode light
 | When the agent stops | nothing runs, nothing blocks | the project's fast check runs; a failure sends the agent back, at most 2 rounds |
 | Guard hook, secrets, `main` | protected | protected |
 
-The mode is saved for the machine, in both tools. `MOMOTOMBO_GATE` wins over it for one session: `MOMOTOMBO_GATE=on claude` turns the gate on and `MOMOTOMBO_GATE=off claude` turns it off.
+The mode is saved for the machine, in both tools. Turned on in the middle of a session, strict has no starting point for it, so it judges everything uncommitted; the next session judges only its own changes. `MOMOTOMBO_GATE` wins over it for one session: `MOMOTOMBO_GATE=on claude` turns the gate on and `MOMOTOMBO_GATE=off claude` turns it off.
 
 The project's two commands: `check:fast` covers only what changed (each stack's own option: `--dirty`, `--changed`, `--onlyChanged`, a cache), and `check` runs everything, once, before the PR.
 
