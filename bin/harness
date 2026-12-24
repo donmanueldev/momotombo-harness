@@ -20,8 +20,12 @@ RETIRED_HOOKS=(guard-bash.sh read-guard.sh format-on-edit.sh comment-guard.sh st
 # install and doctor only print the command that removes them.
 RETIRED_SKILLS=(emil-design-eng apple-design write-swift kotlin-tooling-java-to-kotlin appllama-app-design-skill appllama-usage)
 RETIRED_PLUGINS=(expo@claude-plugins-official skills@swmansion)
+# The agent commits, pushes, or opens a PR in the repositories under this folder only when the user
+# asks (global/AGENTS.md says so too). `harness hold` backs that with local permission rules.
+HELD_ROOT="$HOME/BN"
 
 DRY_RUN=false
+APPLY=false
 FORCE=false
 ASSUME_YES=false
 backup_path=""
@@ -337,11 +341,66 @@ cmd_install() {
         if $DRY_RUN; then dry "would remove broken link $(pretty "$link")"; else rm "$link"; ok "removed broken link $(pretty "$link")"; fi
     done < <(stale_links)
     report_retired
+    report_held || true
 
     $DRY_RUN || report_backup
     echo ""
     if $DRY_RUN; then echo "Run without --dry-run to apply."; return 0; fi
     echo "Done. Run 'harness doctor' to check the setup."
+}
+
+# The held folder itself (a session can start there) and every repository or worktree in it.
+held_dirs() {
+    [ -d "$HELD_ROOT" ] || return 0
+    echo "$HELD_ROOT"
+    find "$HELD_ROOT" -mindepth 1 -maxdepth 5 \( -name node_modules -o -name Pods -o -name vendor \) -prune -o -name .git -print -prune 2>/dev/null |
+        sed 's|/\.git$||' | grep -vxF "$HELD_ROOT" | LC_ALL=C sort
+}
+
+held_ready() {
+    jq -e --slurpfile want "$HARNESS_DIR/project/held-settings.json" \
+        '$want[0].permissions.ask - (.permissions.ask // []) == []' "$1/.claude/settings.local.json" >/dev/null 2>&1
+}
+
+held_gaps() {
+    local dir
+    held_dirs | while IFS= read -r dir; do held_ready "$dir" || echo "$dir"; done
+}
+
+cmd_hold() {
+    local dir local_file=.claude/settings.local.json exclude total=0 gaps=0
+    command -v jq >/dev/null || die "jq is required (brew install jq)"
+    [ -d "$HELD_ROOT" ] || { skip "no $(pretty "$HELD_ROOT") on this machine"; return 0; }
+    echo "Where the agent must ask before a commit, a push, or a PR:"
+    while IFS= read -r dir; do
+        total=$((total + 1))
+        if held_ready "$dir"; then ok "$(pretty "$dir")"; continue; fi
+        if ! $APPLY || $DRY_RUN; then gaps=$((gaps + 1)); skip "$(pretty "$dir"): no ask rules yet"; continue; fi
+        if git -C "$dir" ls-files --error-unmatch "$local_file" >/dev/null 2>&1; then
+            gaps=$((gaps + 1)); warn "$(pretty "$dir"): $local_file is versioned there; left unchanged"; continue
+        fi
+        # The rules stay on this machine: exclude the file in the clone, never in its .gitignore.
+        if git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 && ! git -C "$dir" check-ignore -q "$local_file"; then
+            exclude=$(cd "$dir" && git rev-parse --git-path info/exclude)
+            case "$exclude" in /*) ;; *) exclude="$dir/$exclude" ;; esac
+            mkdir -p "$(dirname "$exclude")"
+            printf '\n%s\n' "$local_file" >> "$exclude"
+        fi
+        merge_json "$HARNESS_DIR/project/held-settings.json" "$dir/$local_file"
+        held_ready "$dir" || gaps=$((gaps + 1))
+    done < <(held_dirs)
+    report_backup
+    echo ""
+    if [ "$gaps" -eq 0 ]; then echo "$total of $total ask first."
+    elif $APPLY && ! $DRY_RUN; then echo "$gaps of $total still have no ask rules."; return 1
+    else echo "$gaps of $total have no ask rules. Check the list, then run: harness hold --apply"
+    fi
+}
+
+report_held() {
+    local count
+    count=$(held_gaps | grep -c . || true)
+    [ "$count" -eq 0 ] || { fail "$count folder(s) in $(pretty "$HELD_ROOT") have no ask rules, so only the instructions hold commits back (see: harness hold)"; return 1; }
 }
 
 cmd_status() {
@@ -399,6 +458,7 @@ cmd_doctor() {
         if [ -n "${missing// /}" ]; then warn "skills from $repo missing: $missing(run: harness install)"; else ok "skills from $repo"; fi
     done < <(pack_gaps)
     report_retired
+    report_held || status=1
     codex_installed || skip "Codex not installed; its links are skipped"
     return $status
 }
@@ -829,7 +889,7 @@ codex_tier() {
     esac
 }
 
-# The Codex column of the routing tables, e.g. "gpt-6-luna, low" or "session model, high".
+# The Codex column of the routing table, e.g. "gpt-6-luna, low" or "session model, high".
 codex_label() {
     local model effort
     read -r model effort <<<"$(codex_tier "$1")"
@@ -911,6 +971,7 @@ check_suites() {
             global/claude/*|global/skill-packs.txt) echo tests/harness.bats ;;
             global/codex/*) echo tests/codex.bats ;;
             bin/harness) printf '%s\n' tests/harness.bats tests/init.bats ;;
+            project/held-settings.json) echo tests/harness.bats ;;
             project/*) echo tests/init.bats ;;
         esac
     done | sort -u | while IFS= read -r path; do
@@ -1019,14 +1080,11 @@ cmd_validate() {
         [ -f "$HARNESS_DIR/global/codex/agents/$(basename "$file" .md).toml" ] ||
             { fail "claude agent $(basename "$file" .md): missing Codex twin (run: harness codex-agents)"; errors=$((errors + 1)); }
     done
-    # The routing tables (global/AGENTS.md always, README.md when present) must list every
-    # agent with the model in its frontmatter and the Codex tier generated from it.
-    local doc rows row model listed
-    for doc in global/AGENTS.md README.md; do
-        if [ ! -f "$HARNESS_DIR/$doc" ]; then
-            [ "$doc" = README.md ] && continue
-            fail "$doc: missing"; errors=$((errors + 1)); continue
-        fi
+    # The routing table (in README.md, when present) must list every agent
+    # with the model in its frontmatter and the Codex tier generated from it.
+    [ -f "$HARNESS_DIR/global/AGENTS.md" ] || { fail "global/AGENTS.md: missing"; errors=$((errors + 1)); }
+    local doc=README.md rows row model listed
+    if [ -f "$HARNESS_DIR/$doc" ]; then
         rows=$(routing_rows "$HARNESS_DIR/$doc")
         while read -r listed; do
             [ -n "$listed" ] || continue
@@ -1050,12 +1108,14 @@ cmd_validate() {
             [ "$(cut -f3 <<<"$row")" = "$(codex_label "$model")" ] ||
                 { fail "$doc: routing table says $name runs on '$(cut -f3 <<<"$row")' in Codex; expected '$(codex_label "$model")'"; errors=$((errors + 1)); }
         done
-    done
+    fi
     for file in $(stack_docs "laravel expo"); do
         [ -f "$HARNESS_DIR/project/$file" ] || { fail "project/$file: missing seed doc"; errors=$((errors + 1)); }
     done
     file="$HARNESS_DIR/global/claude/settings.json"
     [ ! -f "$file" ] || jq -e . "$file" >/dev/null 2>&1 || { fail "global/claude/settings.json: invalid JSON"; errors=$((errors + 1)); }
+    jq -e '.permissions.ask | length > 0' "$HARNESS_DIR/project/held-settings.json" >/dev/null 2>&1 ||
+        { fail "project/held-settings.json: missing or without ask rules"; errors=$((errors + 1)); }
     for file in "$HARNESS_DIR"/bin/harness "$HARNESS_DIR"/global/claude/statusline.sh; do
         [ -f "$file" ] || continue
         bash -n "$file" 2>/dev/null || { fail "${file#"$HARNESS_DIR"/}: shell syntax error"; errors=$((errors + 1)); }
@@ -1073,6 +1133,8 @@ Global layer (this machine):
   harness status                          Show what is installed, missing, or broken
   harness doctor                          Check tools, links, and settings
   harness undo [--dry-run] [--yes]        Restore the files replaced by the last install
+  harness hold [--apply]                  List the repositories in ~/BN, where the agent must ask before
+                                          a commit, push, or PR (--apply: add the local ask rules)
 
 Project layer (a product repository):
   harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-codely] [--dry-run]
@@ -1105,6 +1167,7 @@ main() {
             --stack) [ $# -ge 2 ] || die "--stack needs a value (laravel, php, react, expo, go, rust, android, ios)"; STACKS="$2"; shift ;;
             --stack=*) STACKS="${1#--stack=}" ;;
             --no-codely) NO_CODELY=true ;;
+            --apply) [ "$command" = hold ] || die "--apply only goes with hold (see: harness help)"; APPLY=true ;;
             -*) die "unknown option: $1 (see: harness help)" ;;
             *) [ "$command" = init ] && [ -z "$INIT_DIR" ] || die "unexpected argument: $1 (see: harness help)"; INIT_DIR="$1" ;;
         esac
@@ -1116,6 +1179,7 @@ main() {
         status) cmd_status ;;
         doctor) cmd_doctor ;;
         undo) cmd_undo ;;
+        hold) cmd_hold ;;
         validate) cmd_validate ;;
         codex-agents) cmd_codex_agents ;;
         help|-h|--help) cmd_help ;;

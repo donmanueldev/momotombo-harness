@@ -6,6 +6,25 @@
     "sessionUrl": false
   },
   "permissions": {
+    "allow": [
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push -u origin feature/*)",
+      "Bash(git push -u origin bugfix/*)",
+      "Bash(git push -u origin hotfix/*)",
+      "Bash(git push -u origin refactor/*)",
+      "Bash(git push -u origin chore/*)",
+      "Bash(git push -u origin docs/*)",
+      "Bash(gh pr create *)",
+      "Bash(gh pr edit *)"
+    ],
+    "ask": [
+      "Bash(gh pr merge *)",
+      "Bash(git push * main)",
+      "Bash(git push * master)",
+      "Bash(git push *:main)",
+      "Bash(git push *:master)"
+    ],
     "deny": [
       "Read(**/.env)",
       "Read(**/.env.local)",
@@ -36,8 +55,15 @@
       "Read(~/.aws/credentials)",
       "Bash(git push --force *)",
       "Bash(git push -f *)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f)",
+      "Bash(git push * -f *)",
       "Bash(git reset --hard *)"
     ]
+  },
+  "skillOverrides": {
+    "impeccable": "off",
+    "mobile-app-design": "off"
   },
   "statusLine": {
     "type": "command",

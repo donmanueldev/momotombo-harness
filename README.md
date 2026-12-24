@@ -3,7 +3,7 @@
 The agent harness Momotombo uses to build products with **Claude Code** and **Codex**:
 
 - The agent does the work in your session and proves it works before saying so.
-- It asks only before what leaves your machine or is hard to undo.
+- It commits, pushes the branch, and opens the PR by itself once the work is verified. It asks before a merge, a push to `main`, a deploy, or anything that is hard to undo.
 - Every correction you make becomes a rule, a check, or a doc the agents follow next time.
 
 Its structure is inspired by [Codely's agent-harness](https://github.com/CodelyTV/agent-harness). See [Credits](#credits).
@@ -18,7 +18,7 @@ Most AI slop has six causes. The harness answers each one:
 | Big changes nobody can review | For a large feature, the agent posts the data shape, contracts, and phases before building, and stops only for what crosses the approval boundary |
 | The same mistake comes back | A correction becomes a lint rule, test, or script; otherwise a versioned rule (Laravel Boost `record-rule`, or a doc with `create-rule` outside Laravel) |
 | "Done" without proof | Agents verify what they changed and report exactly what ran |
-| Generic, flat screens | One design skill per surface and a look at the screenshot. For a big feature or when you ask for `momotombo-mode`: real references first, a bar for depth and identity, and a fresh critic that sees only the screenshots (`playbooks/ui.md`) |
+| Generic, flat screens | A new screen or redesign is shown as an artifact and coded only after your OK, with one design skill per surface. For a big feature or when you ask for `momotombo-mode`: real references first, a bar for depth and identity, and a fresh critic that sees only the screenshots (`playbooks/ui.md`) |
 | Generic, unsafe code | Principles for code, tests, architecture, and security, stack conventions, and reviews when you integrate |
 
 ## Two layers
@@ -48,7 +48,7 @@ harness doctor
 
 `install` never deletes your data:
 - A file that differs from the harness is kept, unless you pass `--force`. With `--force` it is backed up first.
-- Settings are **merged**: other tools' hooks and your keys stay, permissions are combined, and the keys the harness sets (`statusLine`, `attribution`) take the harness's value. The previous file is backed up first.
+- Settings are **merged**: other tools' hooks and your keys stay, permissions are combined, and the keys the harness sets (`statusLine`, `attribution`) take the harness's value. `skillOverrides` turns off `impeccable` and `mobile-app-design`, which overlap the two design skills above; they stay on disk, and removing a line from `global/claude/settings.json` and from `~/.claude/settings.json` turns one back on. The previous file is backed up first.
 - `harness undo` restores the last backup. Backups live in `~/.local/state/momotombo-harness/backups` (override with `HARNESS_BACKUP_DIR`), outside the checkout, because they hold copies of your own config.
 
 ### Update an existing install
@@ -80,11 +80,14 @@ Talk to the agent in Spanish. It writes code and docs in English.
 
 By default the agent works directly: it makes the change, runs the checks related to it, and shows the evidence.
 
-- **Bugs, small features, screens, text**: ask for it. No playbook, no review agents, nothing to approve.
+- **Bugs, small features, text, small changes to a screen**: ask for it. No playbook and nothing to approve.
+- **A new screen or a redesign**: you see the design in an artifact first, and the code starts after your OK.
 - **Big features, migrations, autonomous work**: these use the `momotombo-mode` skill, and so does anything when you call it (`/momotombo-mode <task>`). The agent posts the data shape, contracts, and phases in a few lines and builds each phase on its own stacked branch.
 - **Run until done**: `/goal <condition>` as a message of its own, with a command that proves the goal and a limit ("... or stop after 20 turns").
-- **Commit**: ask, or `/commit`.
-- **PR or merge**: the full check runs once, `reviewer` reads the diff once (again only if something was blocking), and a feature gets the `production-ready` pass. `/open-pr` runs only the full check and opens the PR. You merge.
+- **Commit, push, and PR**: the agent does them once the work is verified: the full check runs once, `reviewer` reads the diff once when it is large (again only if something was blocking), and a feature gets the `production-ready` pass. You merge. `/commit` and `/open-pr` are shortcuts for work that is already done.
+- **Repositories held back**: `global/AGENTS.md` names the ones where the agent never commits, pushes, or opens a PR unless you ask. Today it is `~/BN`. `harness hold` lists every repository there and changes nothing; `harness hold --apply` adds permission `ask` rules to each one's `.claude/settings.local.json`, which stays out of git. Run it before relying on the new flow; `doctor` fails while one is missing.
+- **The answer** starts with "Terminado" or "Falta X", then what happened and what you have to do, in plain words. Technical details go last.
+- **Processes**: the agent reuses open simulators and closes only what it started.
 - **When you correct the agent**, it tries to turn the correction into a lint rule, test, or script first, then a doc. `/create-rule` does both (projects set up earlier keep `/codely-doc-create`, which only writes the doc).
 
 ### Checks
@@ -93,7 +96,7 @@ The project's two commands: `check:fast` covers only what changed (each stack's 
 
 ## Subagents
 
-One table drives both tools (`global/AGENTS.md`):
+One table for both tools (`harness validate` checks it):
 
 | Agent | Claude | Codex | Handles |
 |-------|--------|-------|---------|
@@ -104,13 +107,13 @@ One table drives both tools (`global/AGENTS.md`):
 | `design-critic` | opus | session model, high | critique of new or redesigned screens, from screenshots |
 | `worker` | opus | session model, high | independent code tasks run in parallel |
 
-Claude picks agents from their descriptions. Codex spawns them when the instructions say so.
+Both tools pick agents from their descriptions, and the playbooks name the ones they need.
 
 ## Safety
 
 The harness installs no hooks. The ones it had (command guard, secret-read guard, format on edit, comment guard, stall watcher, loop, quality gate) blocked harmless commands and sent finished work back, so `install` takes them out of an existing setup and `doctor` flags any that is left. Hooks from other tools stay. What protects the machine now:
 
-- **Claude permission rules** (`global/claude/settings.json`): deny force-push, `reset --hard`, and the Read tool on `.env` files (`.env`, `.env.local`, `.env.production`, `.env.staging`, …), `~/.ssh`, and AWS credentials.
+- **Claude permission rules** (`global/claude/settings.json`): let commits, pushes of a work branch, and `gh pr create` go without a prompt; ask before `gh pr merge` and a push to `main`; and deny force-push, `reset --hard`, and the Read tool on `.env` files (`.env`, `.env.local`, `.env.production`, `.env.staging`, …), `~/.ssh`, and AWS credentials.
 - **Codex `.rules`** forbid force-push, pushes to `main`, `reset --hard`, `git clean` on the whole tree, forced checkouts, and `--no-verify`.
 - **Instructions** cover the rest: a permission rule matches the text of a command, so it is a safety net, not a sandbox.
 
@@ -123,6 +126,7 @@ harness install [--dry-run] [--force]   link and merge the global layer
 harness status                          what is installed, missing, or broken
 harness doctor                          tools, links, and settings
 harness undo [--dry-run] [--yes]        restore what the last install replaced
+harness hold [--apply]                  the repositories in ~/BN, where the agent must ask before a commit, push, or PR
 harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-codely] [--dry-run]
 harness check [--fast] [--list]         ShellCheck, validate, and Bats: what CI runs (--fast: suites for changed files)
 harness validate                        skills, agents, settings, and script syntax

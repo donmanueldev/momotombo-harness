@@ -16,7 +16,8 @@ setup() {
     printf -- '---\nname: demo\ndescription: Demo skill\nlicense: MIT\nmetadata:\n  version: "1.0.0"\n---\nBody\n' > "$REPO/skills/demo/SKILL.md"
     printf -- '---\nname: git-ops\ndescription: Git\nmodel: haiku\n---\nBody\n' > "$REPO/global/claude/agents/git-ops.md"
     "$REPO/bin/harness" codex-agents >/dev/null
-    printf '# global\n\n| Task | Agent | Claude | Codex |\n|---|---|---|---|\n| Commits | `git-ops` | haiku | gpt-6-luna, low |\n' > "$REPO/global/AGENTS.md"
+    printf '# global\n\n| Task | Agent | Claude | Codex |\n|---|---|---|---|\n| Commits | `git-ops` | haiku | gpt-6-luna, low |\n' > "$REPO/README.md"
+    echo '# global' > "$REPO/global/AGENTS.md"
     echo "# pr rules" > "$REPO/global/claude/rules/pr-titles.md"
     echo 'prefix_rule(pattern=["git", "push", "--force"], decision="forbidden")' > "$REPO/global/codex/rules/momotombo.rules"
     echo '{"model": "opus", "permissions": {"deny": ["Read(**/.env)"]}}' > "$REPO/global/claude/settings.json"
@@ -252,14 +253,13 @@ snapshot() {
     harness codex-agents >/dev/null
     run harness validate
     [[ "$status" -ne 0 ]] || return 1
-    [[ "$output" == *"global/AGENTS.md: routing table says git-ops runs on 'haiku' in Claude; its frontmatter says 'sonnet'"* ]] || return 1
+    [[ "$output" == *"README.md: routing table says git-ops runs on 'haiku' in Claude; its frontmatter says 'sonnet'"* ]] || return 1
     [[ "$output" == *"expected 'session model, medium'"* ]] || return 1
 
     printf -- '---\nname: planner\ndescription: Plan\nmodel: opus\n---\nBody\n' > "$REPO/global/claude/agents/planner.md"
     printf '| Agent | Claude | Codex |\n|---|---|---|\n| `git-ops` | sonnet | session model, medium |\n' > "$REPO/README.md"
     harness codex-agents >/dev/null
     run harness validate
-    [[ "$output" == *"global/AGENTS.md: routing table has no row for agent planner"* ]] || return 1
     [[ "$output" == *"README.md: routing table has no row for agent planner"* ]] || return 1
     [[ "$output" != *"README.md: routing table says git-ops"* ]] || return 1
 }
@@ -687,4 +687,60 @@ snapshot() {
     run bash -c "jq -n --arg d '$REPO' '{model: {display_name: \"Opus\"}, workspace: {current_dir: \$d}, context_window: {used_percentage: 42.4}, cost: {total_cost_usd: 1.234}}' | '$PROJECT_DIR/global/claude/statusline.sh'"
     [[ "$status" -eq 0 ]] || return 1
     [[ "$output" == "Opus · $(basename "$REPO") · feature/demo* · ctx 42% · \$1.23" ]] || { echo "$output"; return 1; }
+}
+
+@test "hold lists the folders in ~/BN first, and only --apply writes their local ask rules" {
+    run harness hold
+    [[ "$status" -eq 0 && "$output" == *"no ~/BN on this machine"* ]] || { echo "$output"; return 1; }
+    mkdir -p "$HOME/BN/group/app/node_modules/dep/.git" "$HOME/BN/web/.claude"
+    git -C "$HOME/BN/group/app" init -q
+    git -C "$HOME/BN/web" init -q
+    echo '{"permissions": {"allow": ["Bash(ls)"], "ask": ["Bash(rm *)"]}}' > "$HOME/BN/web/.claude/settings.local.json"
+    before=$(snapshot "$HOME/BN")
+
+    for flags in "" "--apply --dry-run"; do
+        # shellcheck disable=SC2086 # separate flags
+        run harness hold $flags
+        [[ "$status" -eq 0 && "$output" == *"○ ~/BN: no ask rules yet"* && "$output" == *"○ ~/BN/group/app: no"* && "$output" == *"○ ~/BN/web: no"* && "$output" == *"3 of 3 have no ask rules"* ]] || { echo "$output"; return 1; }
+        [[ "$(snapshot "$HOME/BN")" == "$before" ]] || return 1
+    done
+    harness install
+    run harness doctor
+    [[ "$status" -ne 0 && "$output" == *"3 folder(s) in ~/BN have no ask rules"* ]] || { echo "$output"; return 1; }
+
+    run harness hold --apply
+    [[ "$status" -eq 0 && "$output" == *"3 of 3 ask first"* ]] || { echo "$output"; return 1; }
+    for dir in "$HOME/BN" "$HOME/BN/group/app" "$HOME/BN/web"; do
+        jq -e '.permissions.ask | index("Bash(git commit *)") != null and index("Bash(git push *)") != null and index("Bash(gh pr create *)") != null' "$dir/.claude/settings.local.json" >/dev/null || return 1
+    done
+    jq -e '.permissions.allow == ["Bash(ls)"] and (.permissions.ask | index("Bash(rm *)") != null)' "$HOME/BN/web/.claude/settings.local.json" >/dev/null || return 1
+    [[ -z "$(git -C "$HOME/BN/web" status --porcelain)" && -z "$(git -C "$HOME/BN/group/app" status --porcelain)" ]] || return 1
+    before=$(snapshot "$HOME/BN")
+    run harness hold --apply
+    [[ "$status" -eq 0 && "$(snapshot "$HOME/BN")" == "$before" ]] || return 1
+    run harness doctor
+    [[ "$output" != *"no ask rules"* ]] || { echo "$output"; return 1; }
+}
+
+@test "hold never edits a versioned local settings file, and --apply belongs to hold" {
+    mkdir -p "$HOME/BN/app/.claude"
+    git -C "$HOME/BN/app" init -q
+    echo '{}' > "$HOME/BN/app/.claude/settings.local.json"
+    git -C "$HOME/BN/app" add -f .claude/settings.local.json
+    run harness hold --apply
+    [[ "$status" -ne 0 && "$output" == *"is versioned there; left unchanged"* && "$(cat "$HOME/BN/app/.claude/settings.local.json")" == '{}' ]] || { echo "$output"; return 1; }
+    run harness install --apply
+    [[ "$status" -ne 0 && "$output" == *"--apply only goes with hold"* ]] || return 1
+}
+
+@test "the versioned settings let a verified PR through, ask before main and merges, and turn off two skills" {
+    jq -e '(.permissions.allow | index("Bash(git commit *)") != null and index("Bash(git push -u origin feature/*)") != null and index("Bash(gh pr create *)") != null)
+        and (.permissions.ask | index("Bash(gh pr merge *)") != null and index("Bash(git push * main)") != null)
+        and (.permissions.deny | index("Bash(git push * --force*)") != null)
+        and .skillOverrides == {"impeccable": "off", "mobile-app-design": "off"}' "$PROJECT_DIR/global/claude/settings.json" >/dev/null || return 1
+}
+
+@test "the global instructions stay short and hold no rule against the delivery flow" {
+    [[ "$(wc -w < "$PROJECT_DIR/global/AGENTS.md")" -lt 417 ]] || return 1
+    ! grep -rniE 'only when the (user|request) asks for (it|a pr)|without a request for prs|asking for (a )?prs? .*approves' "$PROJECT_DIR/global/AGENTS.md" "$PROJECT_DIR/skills" || return 1
 }

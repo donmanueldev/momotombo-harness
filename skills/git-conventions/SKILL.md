@@ -4,7 +4,7 @@ description: Momotombo's format for commits, branches, and pull requests. Use wh
 license: MIT
 metadata:
   author: momotombodevs
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Git conventions

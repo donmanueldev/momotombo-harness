@@ -11,7 +11,7 @@ The Momotombo agent harness for Claude Code and Codex. It has two layers:
 - `global/claude/`: Claude subagents (`agents/*.md`), optional rules (`rules/*.md`, none today), the status line, and the settings merged into `~/.claude/settings.json`.
 - `global/codex/`: Codex custom agents (`agents/*.toml`), and the `.rules` command policy.
 - `skills/<name>/` → `~/.claude/skills/` and `~/.agents/skills/` (Codex): skills shared by both tools.
-- `bin/harness`: the CLI (`install`, `init`, `status`, `doctor`, `undo`, `check`, `validate`, `codex-agents`).
+- `bin/harness`: the CLI (`install`, `init`, `status`, `doctor`, `undo`, `hold`, `check`, `validate`, `codex-agents`).
 - `tests/`: Bats suites. CI runs `bin/harness check` (ShellCheck, `validate`, Bats) on macOS. `tests/evals/` holds the before/after evals, run by hand (they cost tokens).
 - `global/skill-packs.txt`: skills from other authors that `harness install` adds by reference with a pinned skills CLI, for both tools (the CLI is pinned; skill content follows each repo's default branch). Add a skill there instead of copying it into `skills/`. One that serves a single stack goes in `project/skill-packs.txt`, and `harness init` adds it to the project.
 
@@ -32,7 +32,7 @@ bin/harness check --fast --list # which suites the fast check would run
 - Scope: a feature belongs here only if it changes how agents work in any Momotombo project (instructions, roles, guardrails, project setup). Tooling for one machine or one incident (memory monitors, process cleanup, OS maintenance) stays out.
 - Run `bin/harness check` before committing. When you add a test file or a CLI command, map it in `check_suites` in `bin/harness` so the fast check runs its suite.
 - Bats runs on macOS bash 3.2, where a failing `[[ ]]` mid-test does NOT fail the test. End every `[[ ]]` assertion with `|| return 1`.
-- Every subagent exists for both tools: `global/claude/agents/<name>.md` and `global/codex/agents/<name>.toml`, with the same name and role. The `.md` is the source: edit it, then run `bin/harness codex-agents` to regenerate the `.toml`, which also inlines the skills the agent preloads (`skills:`), so regenerate after editing one of those skills too (`validate` fails on drift). The routing tables in `global/AGENTS.md` and `README.md` must match each agent's `model:` (`validate` checks them).
+- Every subagent exists for both tools: `global/claude/agents/<name>.md` and `global/codex/agents/<name>.toml`, with the same name and role. The `.md` is the source: edit it, then run `bin/harness codex-agents` to regenerate the `.toml`, which also inlines the skills the agent preloads (`skills:`), so regenerate after editing one of those skills too (`validate` fails on drift). The routing table in `README.md` must match each agent's `model:` (`validate` checks it).
 - Commit and PR formats live only in `skills/git-conventions/` (pull requests in `references/pull-requests.md`). The `git-ops` agent and the `commit` and `open-pr` skills point to it; don't copy the rules elsewhere.
 - No hooks: they were removed because they blocked harmless work. A rule is an instruction, a permission rule, or a project check. `RETIRED_HOOKS` in `bin/harness` lists the old ones so `install` takes them out of existing setups; keep it.
 - The harness's own scripts use no compiled tools and no other interpreters: bash plus `jq`, so installing it needs nothing else (`npx` only fetches the skill packs and the Codely skill, and is skipped when missing).

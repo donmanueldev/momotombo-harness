@@ -14,7 +14,7 @@ For "run until done", "I'm going to bed", or a long task whose goal a command ca
    A small model judges the condition after every turn and only reads the conversation, so name an output it can see, and always print it. The limit is part of the condition. `/goal` only works as a message of its own: set it yourself if the session has a tool for it; otherwise give the user the exact line and start working. Headless: `claude -p "/goal …"`.
 3. Work as usual, with the matching playbook if there is one. Between turns, run only the goal's command: no reviewers and no `production-ready` until the end.
 4. After two failed attempts on one idea, question the idea. Never edit the check to make it pass (`principles/quality.md`).
-5. The approval boundary still holds. If the goal needs a push, a merge, or shared data that wasn't approved, stop and report.
-6. When the goal is met, review once with `playbooks/integrate.md` if the user asked for a PR.
+5. The approval boundary still holds. If the goal needs a merge, a deploy, or shared data that wasn't approved, or the design of a new screen that the user hasn't seen, do the rest and report it.
+6. When the goal is met, follow `playbooks/integrate.md` once.
 
 **Reply:** the parts of `playbooks/big-feature.md`, with the passing output as evidence, or where it stands if the limit was reached.
