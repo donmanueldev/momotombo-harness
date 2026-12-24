@@ -335,6 +335,14 @@ edit_one() {
     [[ "$(jq -r .decision <<<"$output")" == block ]] || { echo "status $status: $output"; return 1; }
 }
 
+@test "gate leaves no timer behind when the fast check ends at once" {
+    fast_check true
+    echo "export const n = 1;" > "$APP/src/new.ts"
+    MOMOTOMBO_FAST_TIMEOUT=7391 run gate
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "$output"; return 1; }
+    ! pgrep -f 'sleep 7391' || return 1
+}
+
 @test "gate judges against HEAD when the session-start snapshot fails" {
     fast_check 'exit 1'
     cp "$APP/.git/index" "$TEST_TMP/index"

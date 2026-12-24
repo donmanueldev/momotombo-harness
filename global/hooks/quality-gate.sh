@@ -39,8 +39,11 @@ find "$state_dir/gate" -type f -mtime +7 -delete 2>/dev/null || true
 
 index=$(mktemp "${TMPDIR:-/tmp}/momotombo-gate.XXXXXX")
 check_pid=""
-trap 'rm -f "$index" "$index.lock" "$index.out" "$index.timeout"; [ -z "$check_pid" ] || kill -TERM -- "-$check_pid" 2>/dev/null; true' EXIT
-trap 'exit 143' TERM INT HUP
+clean_on_exit() {
+    trap 'rm -f "$index" "$index.lock" "$index.out" "$index.timeout"; [ -z "$check_pid" ] || kill -TERM -- "-$check_pid" 2>/dev/null; true' EXIT
+    trap 'exit 143' TERM INT HUP
+}
+clean_on_exit
 
 snapshot() {
     local real
@@ -106,8 +109,11 @@ run_fast() {
     set -m
     bash -c "$1" > "$index.out" 2>&1 </dev/null &
     check_pid=$!
+    # Forked without the traps: a new subshell that still has them loses the TERM below, or cleans up.
+    trap - EXIT TERM INT HUP
     (sleep "$FAST_TIMEOUT"; touch "$index.timeout"; kill -TERM -- "-$check_pid") >/dev/null 2>&1 &
     timer=$!
+    clean_on_exit
     set +m
     wait "$check_pid" && status=0 || status=$?
     kill -TERM -- "-$timer" 2>/dev/null || true
