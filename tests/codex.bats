@@ -39,3 +39,16 @@ decision() {
     [[ "$(decision git switch -c feature/x)" == allowed ]] || return 1
     [[ "$(decision git push origin feature/x)" == allowed ]] || return 1
 }
+
+@test "codex rules ask before a merge and a push to develop" {
+    command -v codex >/dev/null || skip "codex CLI not installed"
+    [[ "$(decision gh pr merge 12 --squash)" == prompt ]] || return 1
+    [[ "$(decision gh api -X PUT repos/a/b/pulls/12/merge)" == prompt ]] || return 1
+    [[ "$(decision gh api --method PUT repos/a/b/pulls/12/merge)" == prompt ]] || return 1
+    [[ "$(decision git push origin develop)" == prompt ]] || return 1
+    [[ "$(decision git push -u origin HEAD:develop)" == prompt ]] || return 1
+    [[ "$(decision git push -u origin HEAD:main)" == forbidden ]] || return 1
+    [[ "$(decision git push origin develop-fixes)" == allowed ]] || return 1
+    [[ "$(decision gh pr create --fill)" == allowed ]] || return 1
+    [[ "$(decision gh api repos/a/b/pulls/12)" == allowed ]] || return 1
+}

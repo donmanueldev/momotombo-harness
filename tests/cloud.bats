@@ -262,3 +262,15 @@ publish() {
         [[ "$status" -eq 0 && -n "$output" ]] || { echo "$line: $output"; return 1; }
     done <<<"$block"
 }
+
+@test "the cloud rules stand on their own, and this repository carries them too" {
+    rules="$PROJECT_DIR/project/claude/rules/cloud.md"
+    for text in 'type(scope): imperative summary' 'Never read or print' 'shared or production data' "only on the user's machine"; do
+        grep -qF "$text" "$rules" || { echo "$text"; return 1; }
+    done
+    cmp "$rules" "$PROJECT_DIR/.claude/rules/cloud.md" || return 1
+    jq -e '.attribution == {"commit": "", "pr": "", "sessionUrl": false}' "$PROJECT_DIR/.claude/settings.json" >/dev/null || return 1
+    init >/dev/null
+    ! grep -n 'global harness rules' "$APP/AGENTS.md" || return 1
+    grep -qF 'type(scope): summary' "$APP/AGENTS.md" || return 1
+}

@@ -3,7 +3,7 @@
 The Momotombo agent harness for Claude Code and Codex. It has two layers:
 
 - **Global** (`global/`, `skills/`): installed on a developer machine by `bin/harness install`. It links into `~/.claude`, `~/.codex`, and `~/.agents`.
-- **Project** (`project/`): copied into a product repository by `bin/harness init`. `project/claude/` is what a cloud session needs there, because it never sees `~/.claude`: keep it to the few rules that matter in the cloud.
+- **Project** (`project/`): copied into a product repository by `bin/harness init`. `project/claude/` is what a cloud session needs there, because it never sees `~/.claude`: keep it to the few rules that matter in the cloud. This repository carries its own copies in `.claude/` (`init` refuses to run here): after editing `project/claude/`, copy the file there.
 
 ## Layout
 
@@ -20,6 +20,8 @@ The Momotombo agent harness for Claude Code and Codex. It has two layers:
 **Check:** `bin/harness check` runs ShellCheck, `validate`, gofmt, `go vet`, `go test`, and every Bats suite: what CI runs. Run it before committing.
 
 **Fast check:** `bin/harness check --fast` runs the same, with only the Bats suites that cover the changed files. Run it while working.
+
+In a cloud session, install what the checks need first: `apt-get install -y bats shellcheck`.
 
 ```bash
 bin/harness install --dry-run   # preview, then: bin/harness install

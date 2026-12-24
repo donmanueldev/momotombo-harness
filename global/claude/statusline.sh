@@ -1,13 +1,14 @@
 #!/bin/bash
 # Claude Code status line: model · directory · git branch (* = dirty) · context used · session cost
 input=$(cat)
-IFS=$'\t' read -r model dir context cost < <(
+# Joined with a character that isn't whitespace: read would collapse the tabs around an empty field.
+IFS=$'\x1f' read -r model dir context cost < <(
     jq -r '[
         (.model.display_name // "?"),
         (.workspace.current_dir // .cwd // ""),
         (.context_window.used_percentage // "" | tostring),
         (.cost.total_cost_usd // "" | tostring)
-    ] | @tsv' <<<"$input" 2>/dev/null
+    ] | join("\u001f")' <<<"$input" 2>/dev/null
 )
 
 parts=("$model" "${dir##*/}")

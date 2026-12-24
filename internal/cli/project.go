@@ -261,7 +261,7 @@ func renderAgentsMD(dir string, stacks []string) string {
 	} else {
 		add("- When you are corrected on a convention, run `create-rule` so it becomes a lint rule or test with a short doc in `docs/`, or only the doc when no rule can check it.")
 	}
-	add("- Commits and PRs follow the global harness rules: English Conventional Commits, made with the `git-conventions` skill (`/commit` and `/open-pr` are the user's shortcuts).",
+	add("- Commits and PR titles are English Conventional Commits (`type(scope): summary`); PR descriptions are in Spanish. On the user's machine, the `git-conventions` skill has the full format.",
 		"", "## Documentation", "",
 		"Conventions with good and bad examples live in `docs/`. Read **only** the docs relevant to your task:", "")
 	if boost {

@@ -35,6 +35,13 @@ harness() {
     "$REPO/bin/harness" "$@"
 }
 
+# Root ignores file permissions, and a cloud session runs as root: there, drop to a plain user.
+unprivileged_harness() {
+    if [ "$(id -u)" -ne 0 ]; then harness "$@"; return; fi
+    chown -R 65534:65534 "$TEST_TMP"
+    setpriv --reuid=65534 --regid=65534 --clear-groups "$REPO/bin/harness" "$@"
+}
+
 snapshot() {
     find "$1" | LC_ALL=C sort | while IFS= read -r path; do
         if [ -L "$path" ]; then echo "$path -> $(readlink "$path")"
@@ -110,7 +117,7 @@ snapshot() {
     mkdir -p "$HOME/.claude"
     echo "mine" > "$HOME/.claude/CLAUDE.md"
     chmod 000 "$HOME/.claude/CLAUDE.md"
-    run harness install --force
+    run unprivileged_harness install --force
     chmod 644 "$HOME/.claude/CLAUDE.md"
     [[ "$status" -ne 0 ]] || return 1
     [[ "$output" == *"could not back up ~/.claude/CLAUDE.md"* ]] || { echo "$output"; return 1; }
@@ -422,7 +429,7 @@ snapshot() {
     mkdir -p "$HOME/.claude" "$HOME/.codex"
     echo "mine" > "$HOME/.claude/CLAUDE.md"
     chmod 555 "$HOME/.codex"   # linking ~/.codex/AGENTS.md fails right after CLAUDE.md was backed up
-    run harness install --force
+    run unprivileged_harness install --force
     chmod 755 "$HOME/.codex"
     [[ "$status" -ne 0 ]] || return 1
 
@@ -498,8 +505,10 @@ snapshot() {
     mkdir -p "$HOME/.claude"
     echo "mine" > "$HOME/.claude/CLAUDE.md"
     harness install --force
-    [[ "$(stat -f %Lp "$HOME/.local/state/momotombo-harness/backups")" == 700 ]] || return 1
-    [[ "$(stat -f %Lp "$(ls -d "$HOME/.local/state/momotombo-harness/backups"/*)")" == 700 ]] || return 1
+    for dir in "$HOME/.local/state/momotombo-harness/backups" "$HOME/.local/state/momotombo-harness/backups"/*; do
+        # shellcheck disable=SC2012 # the mode, the same way on macOS and Linux
+        [[ "$(ls -ld "$dir" | cut -c1-10)" == drwx------ ]] || { ls -ld "$dir"; return 1; }
+    done
 }
 
 @test "doctor finishes even when a tool prints no version" {
@@ -738,6 +747,7 @@ snapshot() {
     run jq -e '(has("hooks") | not)
         and (.statusLine.command | contains(".claude/statusline.sh"))
         and (.permissions.deny | contains(["Read(**/.env)", "Read(**/.env.keys)", "Read(**/.env.vault)", "Read(**/.env.me)", "Read(**/.env.prod)", "Read(**/.env.docker)", "Read(**/.env.backup)"]))
+        and (.permissions.deny | contains(["Read(//**/*.p8)", "Read(//**/*.p12)", "Read(//**/*.pfx)", "Read(//**/*.pem)", "Read(//**/*.key)", "Read(//**/*.jks)", "Read(//**/*.keystore)"]))
         and (.permissions.deny | map(select(contains("example"))) | length == 0)' "$PROJECT_DIR/global/claude/settings.json"
     [[ "$status" -eq 0 ]] || return 1
     [[ -x "$PROJECT_DIR/global/claude/statusline.sh" && ! -e "$PROJECT_DIR/global/hooks" && ! -e "$PROJECT_DIR/global/codex/hooks.json" ]] || return 1
@@ -748,6 +758,13 @@ snapshot() {
     run bash -c "jq -n --arg d '$REPO' '{model: {display_name: \"Opus\"}, workspace: {current_dir: \$d}, context_window: {used_percentage: 42.4}, cost: {total_cost_usd: 1.234}}' | '$PROJECT_DIR/global/claude/statusline.sh'"
     [[ "$status" -eq 0 ]] || return 1
     [[ "$output" == "Opus · $(basename "$REPO") · feature/demo* · ctx 42% · \$1.23" ]] || { echo "$output"; return 1; }
+}
+
+@test "status line leaves out what the session doesn't know yet, and keeps every value in its place" {
+    line() { "$PROJECT_DIR/global/claude/statusline.sh" <<<"$1"; }
+    [[ "$(line '{"model": {"display_name": "Opus"}, "workspace": {"current_dir": "/none/app"}, "cost": {"total_cost_usd": 0.5}}')" == "Opus · app · \$0.50" ]] || return 1
+    [[ "$(line '{"model": {"display_name": "Opus"}, "workspace": {"current_dir": "/none/my app"}, "context_window": {"used_percentage": 12}}')" == "Opus · my app · ctx 12%" ]] || return 1
+    [[ "$(line '{"cost": {"total_cost_usd": 0.5}}')" == "? ·  · \$0.50" ]] || return 1
 }
 
 @test "hold lists the folders in ~/BN first, and only --apply writes their local ask rules" {
@@ -796,7 +813,7 @@ snapshot() {
 
 @test "the versioned settings let a verified PR through, ask before main and merges, and turn off two skills" {
     jq -e '(.permissions.allow | index("Bash(git commit *)") != null and index("Bash(git push -u origin feature/*)") != null and index("Bash(gh pr create *)") != null)
-        and (.permissions.ask | index("Bash(gh pr merge *)") != null and index("Bash(git push * main)") != null and index("Bash(git push *:main *)") != null and index("Bash(git push *refs/heads/main)") != null)
+        and (.permissions.ask | index("Bash(gh pr merge *)") != null and index("Bash(gh api */merge*)") != null and index("Bash(gh api *mergePullRequest*)") != null and index("Bash(git push * main)") != null and index("Bash(git push *:main *)") != null and index("Bash(git push *refs/heads/main)") != null)
         and (.permissions.deny | index("Bash(git push * --force*)") != null)
         and .skillOverrides == {"impeccable": "off", "mobile-app-design": "off"}' "$PROJECT_DIR/global/claude/settings.json" >/dev/null || return 1
 }
