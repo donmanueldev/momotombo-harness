@@ -4,7 +4,7 @@ description: Playbooks for large work in a Momotombo project. Use for a big feat
 license: MIT
 metadata:
   author: momotombodevs
-  version: "5.0.0"
+  version: "5.1.0"
   adapted-from: https://github.com/cursor/plugins/tree/main/pstack (MIT), https://github.com/addyosmani/agent-skills (MIT)
 ---
 
@@ -20,6 +20,7 @@ Say the goal and the smallest change that meets it in one line, pick the playboo
 | `playbooks/parallel.md` | Independent tasks on disjoint files; lead mode for audits and large refactors |
 | `playbooks/integrate.md` | The work is verified and goes to a PR, or the user asks for a merge |
 | `playbooks/production-ready.md` | Only from `playbooks/integrate.md` |
+| `playbooks/heavy-work.md` | Local session, before a build, a simulator, a full suite, or several agents |
 | `playbooks/setup-kitchen.md` | The project lacks its checks, or the same mistake was corrected twice |
 | `principles/architecture.md` | Before deciding where code goes, or replacing something with callers |
 | `principles/quality.md` | Before writing tests, debugging, or when a check fails |

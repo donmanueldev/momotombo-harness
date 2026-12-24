@@ -30,7 +30,7 @@ harness install                            harness init
 ~/.claude + ~/.codex + ~/.agents           AGENTS.md (= CLAUDE.md): commands + docs map
   · global instructions (one file)         docs/: conventions that grow with every correction
   · momotombo-mode: playbooks + principles create-rule skill, pinned in skills-lock.json
-  · 6 subagents, routed by model
+  · 6 subagents, routed by model           .claude/: attribution + the rules a cloud session needs
   · git-conventions, /commit, /open-pr
   · Codex command rules, status line, settings (no hooks)
 ```
@@ -73,6 +73,41 @@ harness init                     # detects Laravel, PHP, React, Expo, Go, Rust, 
 Then fill in the Architecture section of `AGENTS.md`, trim the seeded `docs/`, ask the agent to set up the kitchen (lint, static analysis, and the check commands for your stack, from `skills/momotombo-mode/kitchens/`), and commit.
 
 With Laravel Boost (`boost.json`), Boost owns `AGENTS.md` and it is often gitignored. `init` then writes two guidelines: the docs map (`.ai/guidelines/docs-map.md`) and `.ai/guidelines/dependencies.md`, which lets agents install packages that meet the install criteria despite Boost's generic "no new dependencies without approval" line. Both are versioned, and Boost adds them to `AGENTS.md`. Run `php artisan boost:update` afterwards, and add new docs to that file by hand.
+
+## Work in the cloud
+
+A Claude Code cloud session clones the repository from GitHub and sees only what is in it, not your `~/.claude`. `harness init` adds what it needs, and never replaces what you have:
+
+- `.claude/settings.json` with `attribution` (no co-author line, no PR footer, no session link). An existing file keeps its values and gets only the missing ones.
+- `.claude/rules/cloud.md`: the few global rules that matter there (language, delivery, design first, the closing message). It is not a copy of the global instructions.
+
+Repositories in `~/BN` get neither, and they are never proposed for the cloud.
+
+```bash
+harness cloud check                # this project
+harness cloud check ~/momotombo    # a table with every project in the folder
+```
+
+| Result | When |
+|---|---|
+| **Nube** | Laravel, React, TypeScript, Go, and similar |
+| **Mixto** | Expo, React Native, Android, or a cloud stack with an iOS part or local signing keys: logic, tests, and API in the cloud, the simulator on the Mac |
+| **Solo Mac** | Only Xcode or Swift, a connected device, or local signing keys, and everything in `~/BN` |
+
+It reads file names and package manifests, changes nothing, and never opens a key or a `.env` file. For Nube and Mixto it lists what is missing: a GitHub remote, a branch or commits not pushed, changes not committed, the two files above, and a versioned `AGENTS.md`.
+
+**When the Mac is saturated**, the agent says so once per session, before a heavy step: what is loading it, and either the `claude --cloud "..."` command, the part that can move, or the processes worth closing (`playbooks/heavy-work.md`). It closes nothing of yours without asking.
+
+**Commit author.** A cloud session commits as Claude unless the environment says otherwise. Set these four variables once in the cloud environment (environment menu, Edit, environment variables), never in the repository; new sessions pick them up:
+
+```
+GIT_AUTHOR_NAME=<your name>
+GIT_AUTHOR_EMAIL=<your email>
+GIT_COMMITTER_NAME=<your name>
+GIT_COMMITTER_EMAIL=<your email>
+```
+
+The agent checks `git var GIT_AUTHOR_IDENT` and tells you before the first commit if it still says Claude; `harness doctor` warns about it too.
 
 ## Daily workflow
 
@@ -128,6 +163,7 @@ harness doctor                          tools, links, and settings
 harness undo [--dry-run] [--yes]        restore what the last install replaced
 harness hold [--apply|--remove]         the repositories in ~/BN, where the agent must ask before a commit, push, or PR
 harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-codely] [--dry-run]
+harness cloud check [dir]               Nube, Mixto, or Solo Mac, why, and what is missing (a folder of projects: a table)
 harness check [--fast] [--list]         ShellCheck, validate, and Bats: what CI runs (--fast: suites for changed files)
 harness validate                        skills, agents, settings, and script syntax
 harness codex-agents                    regenerate Codex agents from the Claude ones
@@ -141,7 +177,7 @@ global/claude/           Claude agents, status line, settings (merged)
 global/codex/            Codex agents (generated) and .rules
 global/skill-packs.txt   skills from other authors for any project (Matt Pocock, Emil Kowalski, taste-skill, unslop, agent-browser), installed by `harness install`
 skills/                  → ~/.claude/skills and ~/.agents/skills
-project/                 what `harness init` copies (docs/ seeds, stacks/ lint configs) and the skills it adds per stack (skill-packs.txt)
+project/                 what `harness init` copies (docs/ seeds, stacks/ lint configs, claude/ for cloud sessions) and the skills it adds per stack (skill-packs.txt)
 bin/harness              the CLI (bash + jq)
 tests/                   Bats suites; CI runs them on macOS
 tests/evals/             before/after evals of the harness on a real product repo (by hand; costs tokens)
