@@ -26,6 +26,7 @@ HELD_ROOT="$HOME/BN"
 
 DRY_RUN=false
 HOLD=list
+SUBCOMMAND=""
 FORCE=false
 ASSUME_YES=false
 backup_path=""
@@ -43,7 +44,8 @@ warn() { echo "${YELLOW}⚠${RESET} $*"; }
 fail() { echo "${RED}✗${RESET} $*"; }
 dry()  { echo "${BLUE}[dry-run]${RESET} $*"; }
 die()  { echo "${RED}error:${RESET} $*" >&2; exit 1; }
-pretty() { echo "${1/#$HOME/~}"; }
+# The tilde goes through a variable: bash 5, on Linux, would expand a literal one back to $HOME.
+pretty() { local tilde='~'; echo "${1/#$HOME/$tilde}"; }
 
 # ----------------------------------------------------------------- backups
 
@@ -441,6 +443,21 @@ report_held() {
     [ "$count" -eq 0 ] || { fail "$count folder(s) in $(pretty "$HELD_ROOT") have no ask rules, so only the instructions hold commits back (see: harness hold)"; return 1; }
 }
 
+# Whether a folder, or the repository a worktree belongs to, lives under HELD_ROOT. Compared by
+# inode, so a symlink or another letter case doesn't hide it.
+is_held() {
+    local path common
+    [ -d "$HELD_ROOT" ] || return 1
+    common=$(cd "$1" && cd "$(git rev-parse --git-common-dir 2>/dev/null || echo .)" && pwd -P)
+    for path in "$(cd "$1" && pwd -P)" "$common"; do
+        while [ "$path" != / ]; do
+            [ ! "$path" -ef "$HELD_ROOT" ] || return 0
+            path=$(dirname "$path")
+        done
+    done
+    return 1
+}
+
 cmd_status() {
     local src dest state linked=0 problems=0
     while IFS=$'\t' read -r src dest; do
@@ -473,6 +490,10 @@ cmd_doctor() {
         version=$(version_of "$tool" --version || true) # a missing or odd version must not stop doctor
         ok "$tool $version"
     done
+    # In a cloud session this means the environment lacks the GIT_AUTHOR_* and GIT_COMMITTER_* variables.
+    case "$(git var GIT_AUTHOR_IDENT 2>/dev/null || true)" in
+        Claude\ *) warn "commits here are authored by Claude; set the four GIT_* variables (README, Work in the cloud)" ;;
+    esac
     case ":$PATH:" in
         *":$HOME/.local/bin:"*) ok "$(pretty "$HOME/.local/bin") is on PATH (harness command)" ;;
         *) warn "$(pretty "$HOME/.local/bin") is not on PATH, so the 'harness' command isn't found; add it to your shell profile" ;;
@@ -761,6 +782,223 @@ install_stack_skills() {
     fi
 }
 
+# ------------------------------------------------------------------- cloud
+
+# A cloud session sees only what the repository versions, never ~/.claude.
+CLOUD_FILES=(.claude/settings.json .claude/rules/cloud.md)
+SCAN_SKIP=(-name node_modules -o -name vendor -o -name Pods -o -name .git -o -name build -o -name DerivedData)
+
+# `init`: the settings and the few rules a cloud session needs. What the project already has wins.
+init_cloud() {
+    local dir="$1" seed="$HARNESS_DIR/project/claude" file dest spaces merged
+    local -a indent
+    if is_held "$dir"; then skip "$(pretty "$HELD_ROOT") repository: no cloud files"; return 0; fi
+
+    # A link can lead out of the repository, even to ~/.claude: never write through one.
+    for file in .claude .claude/rules; do
+        if [ -L "$dir/$file" ] || { [ -e "$dir/$file" ] && [ ! -d "$dir/$file" ]; }; then
+            warn "$file is not a plain folder (kept), so the cloud files were not added"
+            return 0
+        fi
+    done
+
+    file=.claude/settings.json dest="$dir/.claude/settings.json"
+    if [ -L "$dest" ]; then
+        warn "$file is a symlink (kept). Replace it with a file, then re-run harness init"
+    elif [ ! -e "$dest" ]; then
+        if $DRY_RUN; then dry "would add $file"
+        else mkdir -p "$dir/.claude"; cp "$seed/settings.json" "$dest"; ok "$file"; fi
+    else
+        # Keep the project's indentation, so the diff shows only what was added.
+        indent=(--indent 2)
+        spaces=$(sed -n '/^ \{1,7\}"/{s/^\( *\)".*/\1/p;q;}' "$dest")
+        [ -z "$spaces" ] || indent=(--indent "${#spaces}")
+        ! grep -q $'^\t' "$dest" || indent=(--tab)
+        if ! merged=$(jq -s "${indent[@]}" --slurpfile seed "$seed/settings.json" '
+            if length == 0 then {} elif length == 1 and (.[0] | type) == "object" then .[0] else error("not an object") end
+            | .attribution = ($seed[0].attribution + (.attribution // {}))' "$dest" 2>/dev/null); then
+            warn "$file is not a JSON object with an attribution object (kept). Add by hand: $(jq -c '{attribution}' "$seed/settings.json")"
+        elif [ "$(jq -S . <<<"$merged")" = "$(jq -S . "$dest")" ]; then
+            :
+        elif $DRY_RUN; then
+            dry "would add attribution to $file"
+        else
+            printf '%s\n' "$merged" > "$dest"
+            ok "$file (attribution added)"
+        fi
+    fi
+
+    file=.claude/rules/cloud.md dest="$dir/.claude/rules/cloud.md"
+    if [ -e "$dest" ] || [ -L "$dest" ]; then :
+    elif $DRY_RUN; then dry "would add $file"
+    else mkdir -p "$dir/.claude/rules"; cp "$seed/rules/cloud.md" "$dest"; ok "$file"; fi
+
+    for file in "${CLOUD_FILES[@]}"; do
+        ! git -C "$dir" check-ignore -q "$file" 2>/dev/null ||
+            warn "$file is git-ignored, so the cloud won't see it. Allow it in .gitignore"
+    done
+}
+
+# What the cloud would clone, plus new files; outside git, the files on disk.
+cloud_files() {
+    # Without quotePath=false, git quotes and escapes names with accents.
+    git -C "$1" -c core.quotePath=false ls-files -co --exclude-standard 2>/dev/null && return 0
+    (cd "$1" && find . -maxdepth 6 \( "${SCAN_SKIP[@]}" \) -prune -o -type f -print 2>/dev/null | sed 's|^\./||')
+}
+
+join_words() {
+    local out="" word
+    for word in "$@"; do out="$out${out:+, }$word"; done
+    echo "$out"
+}
+
+# Prints "<Nube|Mixto|Solo Mac><TAB><reason>".
+cloud_verdict() {
+    local dir="$1" files deps="{}" path keys all
+    local -a cloud=() mixed=() mac=()
+    if is_held "$dir"; then printf 'Solo Mac\ta %s repository never goes to the cloud\n' "$(pretty "$HELD_ROOT")"; return 0; fi
+    files=$(cloud_files "$dir" | grep -vE '(^|/)(node_modules|vendor|Pods)/' || true)
+    listed() { grep -qE "$1" <<<"$files"; }
+    # The text of the listed files. Searched through a here-string, not a pipe: grep -q closes a pipe
+    # at the first match, and pipefail would turn that match into a failure.
+    text() { grep -E "$1" <<<"$files" | while IFS= read -r path; do cat "$dir/$path" 2>/dev/null || true; done || true; }
+
+    deps=$(grep -E '(^|/)package\.json$' <<<"$files" | while IFS= read -r path; do
+        jq -c '(.dependencies // {}) + (.devDependencies // {})' "$dir/$path" 2>/dev/null || true
+    done | jq -sc 'add // {}') || deps="{}"
+    uses() { jq -e --arg re "$1" 'any(keys[]; test($re))' <<<"$deps" >/dev/null 2>&1; }
+
+    # What runs on Linux.
+    if listed '(^|/)composer\.json$'; then
+        if grep -q '"laravel/framework"' <<<"$(text '(^|/)composer\.json$')"; then cloud+=(Laravel); else cloud+=(PHP); fi
+    fi
+    if uses '^react$' && ! uses '^(expo|react-native)$'; then cloud+=(React); fi
+    if listed '(^|/)tsconfig[^/]*\.json$'; then cloud+=(TypeScript)
+    elif [ "$deps" != "{}" ] && ! uses '^(react|expo|react-native)$'; then
+        # In a Swift project, a package.json without runtime dependencies is only tooling.
+        if ! listed '\.swift$' || jq -se 'any(.[]; (.dependencies // {}) != {})' <<<"$(text '(^|/)package\.json$')" >/dev/null 2>&1; then cloud+=(Node); fi
+    fi
+    ! listed '(^|/)go\.mod$' || cloud+=(Go)
+    ! listed '(^|/)Cargo\.toml$' || cloud+=(Rust)
+    ! listed '(^|/)(pyproject\.toml|requirements\.txt)$' || cloud+=(Python)
+
+    # Apps with a native part: the framework decides, not the ios/ and android/ folders it generates.
+    if uses '^expo$'; then mixed+=(Expo)
+    elif uses '^react-native$'; then mixed+=("React Native")
+    elif uses '^@capacitor/core$'; then mixed+=(Capacitor)
+    elif listed '(^|/)pubspec\.yaml$'; then mixed+=(Flutter)
+    else
+        ! listed '\.(xcodeproj|xcworkspace)/|\.swift$' || mac+=("Xcode and Swift")
+        ! grep -qE 'com\.android|android\.(application|library)' <<<"$(text '(^|/)build\.gradle(\.kts)?$|(^|/)libs\.versions\.toml$')" || mixed+=(Android)
+    fi
+    ! listed '(^|/)platformio\.ini$|(^|/)sdkconfig(\.defaults)?$|\.ino$' || mac+=("a connected device")
+    # Signing keys that exist only on this machine: names, never contents.
+    keys=$(cd "$dir" && find . -maxdepth 5 \( "${SCAN_SKIP[@]}" \) -prune -o -type f \
+        \( -name '*.p12' -o -name '*.p8' -o -name '*.mobileprovision' -o -name '*.cer' -o -name '*.jks' -o -name '*.keystore' \) ! -name debug.keystore -print 2>/dev/null |
+        sed 's|^\./||' | while IFS= read -r path; do git ls-files --error-unmatch "$path" >/dev/null 2>&1 || echo "$path"; done | LC_ALL=C sort)
+    [ -z "$keys" ] || mac+=("local signing keys ($(head -1 <<<"$keys")$([ "$(grep -c . <<<"$keys")" -eq 1 ] || echo ", ..."))")
+
+    all=$(join_words ${mixed[@]+"${mixed[@]}"} ${cloud[@]+"${cloud[@]}"})
+    if [ "${#mac[@]}" -gt 0 ] && [ -z "$all" ]; then
+        printf 'Solo Mac\tneeds %s\n' "$(join_words "${mac[@]}")"
+    elif [ "${#mac[@]}" -gt 0 ] || [ "${#mixed[@]}" -gt 0 ]; then
+        [ "${#mixed[@]}" -eq 0 ] || mac=("the simulator or emulator" ${mac[@]+"${mac[@]}"})
+        printf 'Mixto\t%s: logic, tests, and API in the cloud; on the Mac, %s\n' "$all" "$(join_words "${mac[@]}")"
+    else
+        printf 'Nube\t%s\n' "${all:-no stack found}: nothing here needs the Mac"
+    fi
+}
+
+# What stands between this repository and a cloud session, one per line. The remote's state is the
+# last fetched one: this never goes to the network.
+cloud_gaps() {
+    local dir="$1" url host branch count file absent=()
+    if ! git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then echo "it is not a git repository; the cloud clones it from GitHub"; return 0; fi
+    if ! url=$(git -C "$dir" remote get-url origin 2>/dev/null); then
+        echo "no 'origin' remote; the cloud clones it from GitHub"
+    else
+        # Only the host is printed, and only when it looks like one: a remote URL can carry a token.
+        host=$(sed -E -e 's|^.*@||' -e 's|^[a-z+]+://||' -e 's|[:/].*$||' <<<"$url")
+        case "$host" in
+            github.com|ssh.github.com|github.com-*) ;; # the last one is the usual ~/.ssh/config alias
+            ""|*[!A-Za-z0-9.-]*) echo "'origin' is not on github.com" ;;
+            *) echo "'origin' is on $host, not on github.com" ;;
+        esac
+    fi
+    if ! git -C "$dir" rev-parse -q --verify HEAD >/dev/null; then echo "no commits yet"
+    elif ! branch=$(git -C "$dir" symbolic-ref -q --short HEAD); then echo "no branch checked out (detached HEAD)"
+    elif ! git -C "$dir" rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null; then echo "branch $branch is not on GitHub: git push -u origin $branch"
+    else
+        count=$(git -C "$dir" rev-list --count "refs/remotes/origin/$branch..HEAD")
+        [ "$count" -eq 0 ] || echo "$count commit(s) of $branch not on GitHub: git push"
+    fi
+    count=$(git -C "$dir" status --porcelain 2>/dev/null | grep -c . || true)
+    [ "$count" -eq 0 ] || echo "$count changed file(s) not committed"
+    for file in "${CLOUD_FILES[@]}"; do versioned_file "$dir" "$file" || absent+=("$file"); done
+    if [ "${#absent[@]}" -gt 0 ]; then echo "$(join_words "${absent[@]}") not versioned: harness init, then commit"
+    elif ! jq -e 'has("attribution")' "$dir/.claude/settings.json" >/dev/null 2>&1; then echo ".claude/settings.json has no attribution: harness init, then commit"; fi
+    versioned "$dir" AGENTS.md || versioned_file "$dir" .claude/CLAUDE.md || versioned_file "$dir" CLAUDE.md ||
+        echo "no versioned AGENTS.md or CLAUDE.md, so the agent starts without the project's instructions"
+    [ ! -f "$dir/.env" ] || versioned "$dir" .env ||
+        echo ".env stays on this machine: set the variables its tests need in the cloud environment"
+}
+
+versioned() { git -C "$1" ls-files --error-unmatch "$2" >/dev/null 2>&1; }
+
+# Versioned as a real file: of a link, git keeps only the link.
+versioned_file() { [ ! -L "$1/$2" ] && versioned "$1" "$2"; }
+
+# The projects inside a folder: every clone (not its worktrees), and each direct subfolder without one.
+cloud_projects() {
+    local repos sub
+    repos=$(find "$1" -mindepth 2 -maxdepth 5 -type d \( -name node_modules -o -name vendor -o -name Pods \) -prune -o -type d -name .git -print -prune 2>/dev/null | sed 's|/\.git$||')
+    [ -n "$repos" ] || return 0
+    {
+        echo "$repos"
+        for sub in "$1"/*/; do
+            sub="${sub%/}"
+            [ -d "$sub" ] && [ -n "$(ls "$sub")" ] || continue
+            # A .git file is a worktree or a submodule: its clone has its own row.
+            [ ! -f "$sub/.git" ] || continue
+            grep -qF "$sub/" <<<"$repos/" || echo "$sub"
+        done
+    } | LC_ALL=C sort -u
+}
+
+cmd_cloud() {
+    local dir projects project verdict result reason gaps count
+    [ "$SUBCOMMAND" = check ] || die "usage: harness cloud check [dir]"
+    command -v jq >/dev/null || die "jq is required (brew install jq)"
+    dir="${INIT_DIR:-.}"
+    [ -d "$dir" ] || die "no such directory: $dir"
+    dir=$(cd "$dir" && pwd -P)
+    projects=""
+    [ -e "$dir/.git" ] || projects=$(cloud_projects "$dir")
+
+    if [ -z "$projects" ]; then
+        dir=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null || echo "$dir")
+        verdict=$(cloud_verdict "$dir")
+        result="${verdict%%$'\t'*}" reason="${verdict#*$'\t'}"
+        echo "${BOLD}$result${RESET}: $reason"
+        [ "$result" != "Solo Mac" ] || return 0
+        gaps=$(cloud_gaps "$dir")
+        if [ -z "$gaps" ]; then ok "ready for: claude --cloud \"<task>\""; return 0; fi
+        echo "Missing before the cloud:"
+        while IFS= read -r reason; do skip "$reason"; done <<<"$gaps"
+        return 0
+    fi
+
+    printf '%s%-9s %-34s %-8s %s%s\n' "$BOLD" Result Project Missing Reason "$RESET"
+    while IFS= read -r project; do
+        verdict=$(cloud_verdict "$project")
+        result="${verdict%%$'\t'*}" count="-"
+        [ "$result" = "Solo Mac" ] || count=$(cloud_gaps "$project" | grep -c . || true)
+        printf '%-9s %-34s %-8s %s\n' "$result" "${project#"$dir"/}" "$count" "${verdict#*$'\t'}"
+    done <<<"$projects"
+    echo ""
+    echo "What each one is missing: harness cloud check <project>"
+}
+
 cmd_init() {
     local dir stacks file dest
     dir="${INIT_DIR:-.}"
@@ -899,6 +1137,7 @@ cmd_init() {
     fi
 
     install_stack_skills "$dir" "$stacks"
+    init_cloud "$dir"
 
     echo ""
     if $DRY_RUN; then
@@ -1006,9 +1245,11 @@ check_suites() {
         case "$path" in
             tests/*.bats) echo "$path" ;;
             tests/evals/*) echo tests/evals.bats ;;
+            skills/momotombo-mode/playbooks/heavy-work.md) printf '%s\n' tests/cloud.bats tests/harness.bats ;;
             global/claude/*|global/skill-packs.txt|global/AGENTS.md|skills/*) echo tests/harness.bats ;;
             global/codex/*) echo tests/codex.bats ;;
-            bin/harness) printf '%s\n' tests/harness.bats tests/init.bats ;;
+            bin/harness) printf '%s\n' tests/cloud.bats tests/harness.bats tests/init.bats ;;
+            project/claude/*) echo tests/cloud.bats ;;
             project/held-settings.json) echo tests/harness.bats ;;
             project/*) echo tests/init.bats ;;
         esac
@@ -1154,6 +1395,9 @@ cmd_validate() {
     [ ! -f "$file" ] || jq -e . "$file" >/dev/null 2>&1 || { fail "global/claude/settings.json: invalid JSON"; errors=$((errors + 1)); }
     jq -e '.permissions.ask | length > 0' "$HARNESS_DIR/project/held-settings.json" >/dev/null 2>&1 ||
         { fail "project/held-settings.json: missing or without ask rules"; errors=$((errors + 1)); }
+    jq -e '.attribution == {"commit": "", "pr": "", "sessionUrl": false}' "$HARNESS_DIR/project/claude/settings.json" >/dev/null 2>&1 ||
+        { fail "project/claude/settings.json: missing or without the empty attribution"; errors=$((errors + 1)); }
+    [ -s "$HARNESS_DIR/project/claude/rules/cloud.md" ] || { fail "project/claude/rules/cloud.md: missing"; errors=$((errors + 1)); }
     for file in "$HARNESS_DIR"/bin/harness "$HARNESS_DIR"/global/claude/statusline.sh; do
         [ -f "$file" ] || continue
         bash -n "$file" 2>/dev/null || { fail "${file#"$HARNESS_DIR"/}: shell syntax error"; errors=$((errors + 1)); }
@@ -1177,7 +1421,10 @@ Global layer (this machine):
 Project layer (a product repository):
   harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-codely] [--dry-run]
                                           Add AGENTS.md, docs/ conventions, the Codely rule
-                                          skill, and the stack's skills. Never overwrites.
+                                          skill, the stack's skills, and the files a cloud
+                                          session needs (not in ~/BN). Never overwrites.
+  harness cloud check [dir]               Say whether a project works in the cloud (Nube, Mixto, Solo Mac)
+                                          and what is missing. A folder of projects prints a table.
 
 Maintenance:
   harness check [--fast] [--list]         ShellCheck, validate, and the Bats suites (--fast: only the
@@ -1207,7 +1454,8 @@ main() {
             --no-codely) NO_CODELY=true ;;
             --apply|--remove) [ "$command" = hold ] || die "$1 only goes with hold (see: harness help)"; HOLD="${1#--}" ;;
             -*) die "unknown option: $1 (see: harness help)" ;;
-            *) [ "$command" = init ] && [ -z "$INIT_DIR" ] || die "unexpected argument: $1 (see: harness help)"; INIT_DIR="$1" ;;
+            *) if [ "$command" = cloud ] && [ -z "$SUBCOMMAND" ]; then SUBCOMMAND="$1"; shift; continue; fi
+               [[ "$command" == init || "$command" == cloud ]] && [ -z "$INIT_DIR" ] || die "unexpected argument: $1 (see: harness help)"; INIT_DIR="$1" ;;
         esac
         shift
     done
@@ -1218,6 +1466,7 @@ main() {
         doctor) cmd_doctor ;;
         undo) cmd_undo ;;
         hold) cmd_hold ;;
+        cloud) cmd_cloud ;;
         validate) cmd_validate ;;
         codex-agents) cmd_codex_agents ;;
         help|-h|--help) cmd_help ;;

@@ -4,8 +4,8 @@ A project's own `CLAUDE.md`, `AGENTS.md`, and `docs/` win on conflicts. Talk to 
 
 ## How to work
 
-- I give you the result I want, not the steps. Make reasonable choices and keep going until it is done. Ask only when the answer changes what you build.
-- Look for missing context first: code, git history, CI, connected tools, official docs, and `docs/PRODUCT.md`, `docs/DESIGN.md`, and `docs/SECURITY.md` when they exist.
+- I give you the result I want, not the steps. Keep going until it is done. Ask only when the answer changes what you build.
+- Look for missing context first: code, git history, CI, connected tools, official docs, and `docs/PRODUCT.md`, `DESIGN.md`, and `SECURITY.md`.
 - Make the smallest change that fixes the cause. If the same problem appears elsewhere, tell me and offer to fix it.
 - For a new screen or a redesign, show me the design in an artifact and wait for my OK before writing app code. Small changes to an existing screen don't need it. Use one design skill: `design-taste-frontend` on web, `appllama-app-design-skill` on Expo.
 - Comment only a constraint or a why the code can't show.
@@ -21,7 +21,8 @@ A project's own `CLAUDE.md`, `AGENTS.md`, and `docs/` win on conflicts. Talk to 
 
 ## Processes
 
-Run long commands in the background. Reuse simulators and emulators that are already open. When you finish, close the processes and simulators you started, and only those. This wins over Argent's advice to leave them running.
+- Run long commands in the background. Reuse open simulators and emulators. When you finish, close the processes and simulators you started, and only those, even if Argent says to leave them running.
+- In a local session, before something heavy (build, simulator, full suite, several agents), check the Mac's memory and load with `playbooks/heavy-work.md` in `momotombo-mode`. If it is saturated, warn me, once per session.
 
 ## Ask first
 
