@@ -53,7 +53,7 @@ elapsed=""
 [ -z "$started" ] || elapsed=", $(( ($(date +%s) - started) / 60 )) min since it started"
 repeated=""
 [ "$same" -lt 2 ] || repeated="
-The output is the same as last round: the last change didn't move the check. Test the premise before another fix (momotombo-mode, principles/attack-the-premise.md). The loop ends if round $((round + 1)) fails the same way."
+The output is the same as last round: the last change didn't move the check. Test the premise before another fix (momotombo-mode, principles/quality.md). The loop ends if round $((round + 1)) fails the same way."
 reason="Autonomous loop, round $round of $max$elapsed. The goal is not met yet: \`$done_command\` fails. Keep working toward it, following momotombo-mode; don't stop to ask.$repeated
 
 Goal: $goal

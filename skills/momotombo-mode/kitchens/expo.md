@@ -4,19 +4,6 @@ Verified against docs.expo.dev for SDK 58 (React Native 0.88) in November 2026: 
 
 The Expo plugin skills own the how-to of routing (`expo-router`), native UI (`expo-native-ui`, `expo-ui`), animation (`expo-animation`), data fetching (`expo-data-fetching`), native modules (`expo-module`), builds and updates (`eas-*`), and upgrades (`expo-upgrade`). Software Mansion's `react-native-best-practices` owns performance and its libraries (Reanimated, Gesture Handler, Screens). Use those skills; this kitchen only sets up what rejects bad code.
 
-## Tools
-
-| Tool | Catches |
-|---|---|
-| React Compiler | memoizes for you; no manual `useMemo`, `useCallback`, `memo` |
-| `eslint-config-expo` (via `npx expo lint`) | Expo and React rules; on SDK 55 and later it includes the React Compiler rules |
-| `eslint-plugin-react-you-might-not-need-an-effect` (`strict`) | effects used for derived state, event logic, chained updates |
-| TypeScript `strict` + typed routes | untyped code and links to routes that don't exist |
-| `npx expo install --check`, `npx expo-doctor` | dependency versions that don't match the SDK, broken project config |
-| knip | unused files, exports, types, and dependencies |
-| jscpd | copy-pasted blocks |
-| Jest (`jest-expo`) | behavior |
-
 ## Setup
 
 1. Install packages with `npx expo install <package>`, never `npm install`, so versions match the SDK.

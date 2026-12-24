@@ -2,20 +2,9 @@
 
 For PHP projects that don't use Laravel. A Laravel app uses `kitchens/laravel.md`. Verified against the PHPStan, Rector, Pest, and Pint docs (December 2026).
 
-## Tools
-
-| Tool | Catches | Package |
-|---|---|---|
-| Pint (works outside Laravel) | formatting (PER coding style) | `laravel/pint` |
-| PHPStan level 8 | type errors, dead branches | `phpstan/phpstan` |
-| ShipMonk dead code detector | unused classes, methods, constants | `shipmonk/dead-code-detector` |
-| Rector | legacy patterns, dead code, missing types | `rector/rector` |
-| Pest (with `arch()` presets) | behavior, layer rules, `var_dump`/`die` left in code | `pestphp/pest` |
-| `composer audit` | known vulnerabilities | Composer |
-
 ## Setup
 
-1. Install (`principles/use-the-ecosystem.md`): `composer require --dev laravel/pint phpstan/phpstan shipmonk/dead-code-detector rector/rector pestphp/pest`, then `vendor/bin/pest --init`.
+1. Install: `composer require --dev laravel/pint phpstan/phpstan shipmonk/dead-code-detector rector/rector pestphp/pest`, then `vendor/bin/pest --init`.
 2. `pint.json`: `{ "preset": "per" }`. `phpstan.neon.dist`: `level: 8`, `paths: [src, tests]`, and include `vendor/shipmonk/dead-code-detector/rules.neon`. `rector.php`: `RectorConfig::configure()->withPaths([__DIR__.'/src', __DIR__.'/tests'])->withPhpSets()->withPreparedSets(deadCode: true, codeQuality: true, typeDeclarations: true, earlyReturn: true)`.
 3. `tests/ArchTest.php`: `arch()->preset()->php();` and `arch()->preset()->security();`, plus the project's layer rules (`docs/backend/laravel-layers.md` shows the pattern).
 4. Scripts in `composer.json`:

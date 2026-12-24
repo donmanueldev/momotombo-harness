@@ -9,7 +9,6 @@ The usual answer per stack for problems agents tend to hand-roll. Read only the 
 | Input validation | Form Requests with built-in rules (`Rule::enum`, `Rule::unique`, `Password::defaults()`, `email:rfc,dns`, `date`, `after`) |
 | Phone numbers | `propaganistas/laravel-phone` |
 | Business hours, schedules | `spatie/opening-hours` |
-| Dates, time zones | Carbon (ships with Laravel) |
 | Money, currency | `brick/money` (or `moneyphp/money` if the project has it) |
 | DTOs, typed request/response data | `spatie/laravel-data` |
 | Roles and permissions | Policies and Gates; `spatie/laravel-permission` when roles are data |
@@ -17,11 +16,9 @@ The usual answer per stack for problems agents tend to hand-roll. Read only the 
 | Files and media | Laravel Storage; `spatie/laravel-medialibrary` for attached media and conversions |
 | CSV import/export | `league/csv` |
 | PDF | `spatie/laravel-pdf` |
-| Slugs, string helpers | `Str::slug`, `Str` and `Stringable` |
 | Activity log, audit | `spatie/laravel-activitylog` |
 | Settings | `spatie/laravel-settings` |
 | Query filters and sorting from the URL | `spatie/laravel-query-builder` |
-| Rate limiting, retries, locks | `RateLimiter`, `retry()`, `Cache::lock()` |
 | HTTP clients to third parties | `Http` facade; `saloonphp/saloon` for a full SDK |
 
 ## React (web, Inertia)
@@ -38,10 +35,7 @@ The usual answer per stack for problems agents tend to hand-roll. Read only the 
 | Schemas, parsing external data | `zod` |
 | Phone input and formatting | `libphonenumber-js` (`react-phone-number-input` for the field) |
 | Dates, time zones | `date-fns` + `@date-fns/tz` (or `Temporal` where supported) |
-| Number, currency, relative time formatting | `Intl.NumberFormat`, `Intl.RelativeTimeFormat` |
-| Client-fetched data | TanStack Query (`kitchens/react.md`) |
-| Icons | `lucide-react` (ships with shadcn/ui) |
-| Class merging | `cn()` from shadcn (`clsx` + `tailwind-merge`) |
+| Client-fetched data | TanStack Query (`kitchens/react.md`, Rules for this stack) |
 | Charts | shadcn `chart` (Recharts) |
 | A control shadcn/ui doesn't have (tree, color picker, token input, rating, timeline) | UI SDK (`@ui-sdk/react`, Vercel, Apache-2.0): unstyled, accessible behaviors, styled with the project's Tailwind tokens. Beta: pin the exact version, import per component (`@ui-sdk/react/tree`), and add its skill to the project only when you adopt it (`npx skills add vercel-labs/ui --skill ui-sdk`). Never to replace shadcn/ui components the project already uses. |
 
@@ -50,7 +44,6 @@ The usual answer per stack for problems agents tend to hand-roll. Read only the 
 | Problem | Use |
 |---|---|
 | Native controls (sheets, pickers, switches, menus, sliders) | `@expo/ui` |
-| Navigation | Expo Router |
 | Images | `expo-image` |
 | Secure tokens | `expo-secure-store` |
 | Forms | `react-hook-form` + `zod` |
@@ -58,66 +51,14 @@ The usual answer per stack for problems agents tend to hand-roll. Read only the 
 | Client state shared across screens | Zustand (`docs/mobile/server-and-client-state.md`); never a copy of server data |
 | Lists | `@shopify/flash-list` |
 | Animations, gestures | Reanimated, Gesture Handler (`expo-animation`) |
-| Haptics | `expo-haptics` |
-| Dates | `date-fns` |
 
-## Go
+## Go, Rust, Android, iOS
 
-| Problem | Use |
+Only the choices that aren't obvious; for the rest, the standard library and the platform's own APIs.
+
+| Stack | Use |
 |---|---|
-| HTTP routing | `net/http` `ServeMux` (method and path patterns); `chi` for middleware groups |
-| Validation | `go-playground/validator` |
-| Config from env | `caarlos0/env` |
-| Logging | `log/slog` |
-| SQL | `sqlc` (typed queries from SQL) with `pgx` |
-| Migrations | `pressly/goose` or `golang-migrate` |
-| CLI | `spf13/cobra` |
-| Testing helpers | `testing` + `google/go-cmp`; `testcontainers-go` for a real Postgres |
-| Retries, backoff | `cenkalti/backoff` |
-| UUIDs | `google/uuid` |
-
-## Rust
-
-| Problem | Use |
-|---|---|
-| Errors | `thiserror` (libraries), `anyhow` (binaries) |
-| Serialization | `serde`, `serde_json` |
-| Async runtime | `tokio` |
-| HTTP server | `axum` |
-| HTTP client | `reqwest` |
-| SQL | `sqlx` (compile-time checked queries) |
-| CLI | `clap` (derive) |
-| Logging, tracing | `tracing`, `tracing-subscriber` |
-| Dates, time zones | `jiff` (or `chrono` if the project has it) |
-| Validation | `validator`; newtypes with `TryFrom` for domain values |
-
-## Android (Kotlin)
-
-| Problem | Use |
-|---|---|
-| UI, navigation | Jetpack Compose, Material 3, Navigation Compose (type-safe routes) |
-| State, lifecycle | `ViewModel`, `StateFlow`, `collectAsStateWithLifecycle` |
-| Dependency injection | Hilt |
-| Local database | Room |
-| Key-value settings | DataStore |
-| HTTP, JSON | Retrofit or Ktor client, `kotlinx.serialization` |
-| Images | Coil |
-| Background work | WorkManager |
-| Secure storage | Android Keystore (directly, or through Tink); `androidx.security:security-crypto` is deprecated |
-| Dates | `java.time` (with desugaring below API 26) |
-| Phone numbers | `libphonenumber` |
-
-## iOS (Swift)
-
-| Problem | Use |
-|---|---|
-| UI, navigation | SwiftUI, `NavigationStack` |
-| State | `@Observable` (Observation) |
-| Persistence | SwiftData (or Core Data if the project has it) |
-| HTTP, JSON | `URLSession` async/await, `Codable` |
-| Images | `AsyncImage`; Nuke or Kingfisher for caching at scale |
-| Secure storage | Keychain Services (or a wrapper the project has) |
-| Background work | `BackgroundTasks` |
-| Dates, number and currency formatting | `Date.FormatStyle`, `FormatStyle` APIs |
-| Phone number detection | `NSDataDetector`; PhoneNumberKit for parsing and formatting |
-| Logging | `os.Logger` |
+| Go | `net/http` `ServeMux`, `chi` only for middleware groups; `sqlc` with `pgx`; `pressly/goose`; `caarlos0/env`; `log/slog`; `google/go-cmp` and `testcontainers-go` in tests |
+| Rust | `thiserror` in libraries, `anyhow` in binaries; `axum`; `sqlx`; `tracing`; `jiff` for dates (`chrono` if the project has it) |
+| Android | Compose, Material 3, Navigation Compose; Hilt; Room; DataStore; `kotlinx.serialization`; Coil; secrets in the Keystore (`androidx.security:security-crypto` is deprecated); `libphonenumber` |
+| iOS | SwiftUI, `@Observable`, SwiftData; `URLSession`; Nuke for image caching at scale; Keychain; PhoneNumberKit |
