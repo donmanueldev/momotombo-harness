@@ -508,7 +508,8 @@ cmd_undo() {
 
 # ----------------------------------------------------------------- project layer
 
-CODELY_SKILLS=(codely-doc-create)
+CODELY_SKILLS=(create-rule)
+OLD_CODELY_SKILL=codely-doc-create  # its upstream predecessor: projects that have it keep it
 STACKS=""
 NO_CODELY=false
 INIT_DIR=""
@@ -668,8 +669,10 @@ render_agents_md() {
 EOF
     if [ -f "$dir/boost.json" ]; then
         echo "- When you are corrected on a convention, record it with Laravel Boost's \`record-rule\` tool (\`.ai/rules/\`)."
+    elif [ -f "$dir/.agents/skills/$OLD_CODELY_SKILL/SKILL.md" ]; then
+        echo "- When you are corrected on a convention, run \`$OLD_CODELY_SKILL\` so it becomes a doc in \`docs/\`. Leave out Codely's mascot sign-off and course links from docs and replies."
     else
-        echo "- When you are corrected on a convention, run \`codely-doc-create\` so it becomes a doc in \`docs/\`. Leave out Codely's mascot sign-off and course links from docs and replies."
+        echo "- When you are corrected on a convention, run \`create-rule\` so it becomes a lint rule or test with a short doc in \`docs/\`, or only the doc when no rule can check it."
     fi
     cat <<'EOF'
 - Commits and PRs follow the global harness rules: English Conventional Commits, made with the `git-conventions` skill (`/commit` and `/open-pr` are the user's shortcuts).
@@ -837,6 +840,7 @@ cmd_init() {
     # With Boost, its record-rule tool records conventions instead.
     local missing=false skill
     for skill in "${CODELY_SKILLS[@]}"; do [ -f "$dir/.agents/skills/$skill/SKILL.md" ] || missing=true; done
+    [ ! -f "$dir/.agents/skills/$OLD_CODELY_SKILL/SKILL.md" ] || missing=false
     if $NO_CODELY || ! $missing || [ -f "$dir/boost.json" ]; then
         :
     elif ! command -v npx >/dev/null; then
@@ -844,10 +848,12 @@ cmd_init() {
     elif $DRY_RUN; then
         dry "would run: npx skills add CodelyTV/agent-harness (${CODELY_SKILLS[*]})"
     else
-        local args=() name
+        local args=() name out
         for name in "${CODELY_SKILLS[@]}"; do args+=(--skill "$name"); done
-        if (cd "$dir" && npx -y skills@1.8.1 add CodelyTV/agent-harness "${args[@]}" -a claude-code -a codex -y </dev/null >/dev/null 2>&1); then
+        if out=$(cd "$dir" && npx -y skills@1.8.1 add CodelyTV/agent-harness "${args[@]}" -a claude-code -a codex -y </dev/null 2>&1); then
             ok "Codely skills: ${CODELY_SKILLS[*]}"
+        elif [[ "$out" == *SKILLS_NO_MATCHING_SKILLS* ]]; then
+            warn "CodelyTV/agent-harness no longer has ${CODELY_SKILLS[*]} (renamed or removed upstream); update the harness, then re-run harness init"
         else
             warn "Codely skills failed to install (network?); re-run harness init later"
         fi
@@ -1140,7 +1146,7 @@ Global layer (this machine):
 
 Project layer (a product repository):
   harness init [dir] [--stack laravel,php,react,expo,go,rust,android,ios] [--no-codely] [--dry-run]
-                                          Add AGENTS.md, docs/ conventions, the Codely doc
+                                          Add AGENTS.md, docs/ conventions, the Codely rule
                                           skill, and the stack's skills. Never overwrites.
   harness loop start --max N --done "<command>" "<goal>"
                                           Keep the agent working until <command> passes or N rounds
