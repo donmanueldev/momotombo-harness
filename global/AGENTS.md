@@ -23,7 +23,7 @@ A project's own `AGENTS.md` and `docs/` win on conflicts. Talk to the user in th
 
 Anything local and reversible goes ahead without asking. Ask before what leaves the machine or is hard to undo: push, merge, deploy, external messages, shared or production data, database resets, releases, and dependencies that are a framework major, copyleft or paid, a replacement, machine-wide, or native in an Expo app. Asking for a PR approves its push, never its merge.
 
-If a hook blocks a command, don't work around it: ask. Never read or print `.env` files, keys, or tokens.
+Never read or print `.env` files, keys, or tokens.
 
 ## Subagents
 

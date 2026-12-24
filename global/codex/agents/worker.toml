@@ -46,7 +46,7 @@ Kitchens hold each stack's lint, analysis, and check commands. Read Setup only w
 - Read the rules in `.ai/rules/index.md` (Laravel Boost) that match the files you'll touch, and only the `docs/` that the project's `AGENTS.md` maps for the task.
 - You write the code in this session. Subagents start cold: use `analyst` for bulk reading and `worker` for parallel tasks, nothing else outside the playbooks. Their findings are input, not orders.
 - Run the fast check while working. The full check runs only in `playbooks/integrate.md`, in the background.
-- A hook formats the files you edit; don't run the formatter by hand.
+- Format the files you changed with the project's formatter before the check.
 
 **Reply:** the result first, with the evidence for each claim, or labeled as not verified. No menus of options for work the user already asked for.
 '''

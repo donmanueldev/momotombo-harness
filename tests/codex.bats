@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Codex-specific checks: the .rules command policy and the guard hook with Codex's payload shape.
+# Codex-specific checks: the .rules command policy.
 
 setup() {
     PROJECT_DIR="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
@@ -38,21 +38,4 @@ decision() {
     [[ "$(decision git checkout -b feature/x)" == allowed ]] || return 1
     [[ "$(decision git switch -c feature/x)" == allowed ]] || return 1
     [[ "$(decision git push origin feature/x)" == allowed ]] || return 1
-}
-
-@test "guard blocks with Codex's PreToolUse payload (no cwd)" {
-    run bash -c "jq -n '{hook_event_name: \"PreToolUse\", tool_name: \"Bash\", tool_input: {command: \"git push --force\"}}' | '$PROJECT_DIR/global/hooks/guard-bash.sh'"
-    [[ "$status" -eq 2 ]] || return 1
-    [[ "$output" == *"force-push"* ]] || return 1
-}
-
-@test "guard blocks for Codex the git clean without a path that its rules can't express" {
-    run bash -c "jq -n --arg d '$PROJECT_DIR' '{tool_name: \"Bash\", cwd: \$d, tool_input: {command: \"git clean -fd\"}}' | '$PROJECT_DIR/global/hooks/guard-bash.sh'"
-    [[ "$status" -eq 2 ]] || return 1
-}
-
-@test "codex hooks.json runs the shared guard on Bash" {
-    run jq -e '.hooks.PreToolUse[0].matcher == "^Bash$"
-        and (.hooks.PreToolUse[0].hooks[0].command | contains(".codex/hooks/guard-bash.sh"))' "$PROJECT_DIR/global/codex/hooks.json"
-    [[ "$status" -eq 0 ]] || return 1
 }

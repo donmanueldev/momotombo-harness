@@ -12,11 +12,9 @@ For "run until done", "I'm going to bed", or a long task whose goal a command ca
    ```
 
    A small model judges the condition after every turn and only reads the conversation, so name an output it can see, and always print it. The limit is part of the condition. `/goal` only works as a message of its own: set it yourself if the session has a tool for it; otherwise give the user the exact line and start working. Headless: `claude -p "/goal …"`.
-3. Work as usual, with the matching playbook if there is one. Between turns, run only the goal's command: no reviewers and no `production-ready` until the end. In strict mode the quality gate already runs the fast check on every stop, so leave it out of the goal and don't run it again.
+3. Work as usual, with the matching playbook if there is one. Between turns, run only the goal's command: no reviewers and no `production-ready` until the end.
 4. After two failed attempts on one idea, question the idea. Never edit the check to make it pass (`principles/quality.md`).
 5. The approval boundary still holds. If the goal needs a push, a merge, or shared data that wasn't approved, stop and report.
 6. When the goal is met, review once with `playbooks/integrate.md` if the user asked for a PR.
-
-`harness loop start --max <N> --done "<command>" "<goal>"` is the fallback where `/goal` doesn't exist: a hook runs the command on every stop. Never use both.
 
 **Reply:** the parts of `playbooks/big-feature.md`, with the passing output as evidence, or where it stands if the limit was reached.

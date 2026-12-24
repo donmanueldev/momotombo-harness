@@ -10,7 +10,7 @@ setup() {
     export HARNESS_LEGACY_DIRS="$TEST_TMP/old-checkout"
     REPO="$TEST_TMP/harness"
     mkdir -p "$HOME" "$CODEX_HOME" "$REPO/bin" "$REPO/skills/demo" "$REPO/global/claude/agents" "$REPO/global/codex/agents" \
-             "$REPO/global/claude/rules" "$REPO/global/codex/rules" "$REPO/global/hooks"
+             "$REPO/global/claude/rules" "$REPO/global/codex/rules"
     cp "$PROJECT_DIR/bin/harness" "$REPO/bin/harness"
     cp -R "$PROJECT_DIR/project" "$REPO/project"
     printf -- '---\nname: demo\ndescription: Demo skill\nlicense: MIT\nmetadata:\n  version: "1.0.0"\n---\nBody\n' > "$REPO/skills/demo/SKILL.md"
@@ -19,10 +19,7 @@ setup() {
     printf '# global\n\n| Task | Agent | Claude | Codex |\n|---|---|---|---|\n| Commits | `git-ops` | haiku | gpt-6-luna, low |\n' > "$REPO/global/AGENTS.md"
     echo "# pr rules" > "$REPO/global/claude/rules/pr-titles.md"
     echo 'prefix_rule(pattern=["git", "push", "--force"], decision="forbidden")' > "$REPO/global/codex/rules/momotombo.rules"
-    printf '#!/bin/bash\nexit 0\n' > "$REPO/global/hooks/guard-bash.sh"
-    chmod +x "$REPO/global/hooks/guard-bash.sh"
     echo '{"model": "opus", "permissions": {"deny": ["Read(**/.env)"]}}' > "$REPO/global/claude/settings.json"
-    echo '{"hooks": {"PreToolUse": [{"matcher": "^Bash$", "hooks": [{"type": "command", "command": "guard-bash.sh"}]}]}}' > "$REPO/global/codex/hooks.json"
 }
 
 teardown() {
@@ -42,7 +39,7 @@ snapshot() {
     done
 }
 
-@test "install links skills for both agents, instructions, agents, rules, and hooks" {
+@test "install links skills for both agents, instructions, agents, and rules, and adds no hooks" {
     run harness install
     [[ "$status" -eq 0 ]] || return 1
     [[ "$(readlink "$HOME/.claude/skills/demo")" == "$REPO/skills/demo" ]] || return 1
@@ -53,8 +50,8 @@ snapshot() {
     [[ "$(readlink "$HOME/.codex/agents/git-ops.toml")" == "$REPO/global/codex/agents/git-ops.toml" ]] || return 1
     [[ "$(readlink "$HOME/.claude/rules/pr-titles.md")" == "$REPO/global/claude/rules/pr-titles.md" ]] || return 1
     [[ "$(readlink "$HOME/.codex/rules/momotombo.rules")" == "$REPO/global/codex/rules/momotombo.rules" ]] || return 1
-    [[ "$(readlink "$HOME/.claude/hooks/guard-bash.sh")" == "$REPO/global/hooks/guard-bash.sh" ]] || return 1
-    [[ "$(readlink "$HOME/.codex/hooks/guard-bash.sh")" == "$REPO/global/hooks/guard-bash.sh" ]] || return 1
+    [[ ! -e "$HOME/.claude/hooks" && ! -e "$HOME/.codex/hooks" && ! -e "$HOME/.codex/hooks.json" ]] || return 1
+    jq -e 'has("hooks") | not' "$HOME/.claude/settings.json" >/dev/null || return 1
     [[ "$(readlink "$HOME/.local/bin/harness")" == "$REPO/bin/harness" ]] || return 1
 }
 
@@ -148,7 +145,7 @@ snapshot() {
     grep -q "my own instructions" "$backup/.codex/AGENTS.md"
 }
 
-@test "settings merge keeps local keys and unions permissions; codex hooks merge too" {
+@test "settings merge keeps local keys and unions permissions; codex hooks stay" {
     mkdir -p "$HOME/.claude" "$HOME/.codex"
     echo '{"model": "sonnet", "theme": "dark", "permissions": {"deny": ["Bash(rm *)"]}}' > "$HOME/.claude/settings.json"
     echo '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "notify"}]}]}}' > "$HOME/.codex/hooks.json"
@@ -157,7 +154,7 @@ snapshot() {
 
     run jq -e '.model == "opus" and .theme == "dark" and (.permissions.deny | sort) == ["Bash(rm *)", "Read(**/.env)"]' "$HOME/.claude/settings.json"
     [[ "$status" -eq 0 ]] || return 1
-    run jq -e '.hooks.Stop[0].hooks[0].command == "notify" and .hooks.PreToolUse[0].matcher == "^Bash$"' "$HOME/.codex/hooks.json"
+    run jq -e '. == {hooks: {Stop: [{hooks: [{type: "command", command: "notify"}]}]}}' "$HOME/.codex/hooks.json"
     [[ "$status" -eq 0 ]] || return 1
 }
 
@@ -289,43 +286,21 @@ snapshot() {
     [[ "$status" -eq 0 ]] || return 1
 }
 
-@test "hook merge appends to existing events and never drops other tools' hooks" {
-    mkdir -p "$HOME/.codex"
-    echo '{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "orca-hook"}]}]}}' > "$HOME/.codex/hooks.json"
-
-    harness install
-    harness install
-
-    run jq -e '(.hooks.PreToolUse | length) == 2
-        and .hooks.PreToolUse[0].hooks[0].command == "orca-hook"
-        and .hooks.PreToolUse[1].matcher == "^Bash$"' "$HOME/.codex/hooks.json"
-    [[ "$status" -eq 0 ]] || return 1
-}
-
-@test "an older copy of a harness hook is replaced, not duplicated" {
-    mkdir -p "$HOME/.claude"
-    echo '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "loop-stop.sh", "timeout": 3600}]}]}}' > "$REPO/global/claude/settings.json"
-    echo '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "loop-stop.sh", "timeout": 5}]}, {"hooks": [{"type": "command", "command": "notify"}]}]}}' > "$HOME/.claude/settings.json"
+@test "install leaves other tools' hooks alone, even ones named like a retired hook" {
+    mkdir -p "$HOME/.claude" "$HOME/.codex"
+    mine='{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "orca-hook"}]}],
+        "PostToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "~/other-tool/format-on-edit.sh"}, {"type": "command", "command": "~/.claude/hooks/my-guard-bash.sh"}]}],
+        "Stop": [{"hooks": [{"type": "prompt", "prompt": "done?"}]}]}}'
+    echo "$mine" > "$HOME/.claude/settings.json"
+    echo "$mine" > "$HOME/.codex/hooks.json"
 
     harness install
 
-    run jq -e '[.hooks.Stop[].hooks[]] | (map(select(.command == "loop-stop.sh")) | map(.timeout)) == [3600] and (map(.command) | index("notify")) != null' "$HOME/.claude/settings.json"
-    [[ "$status" -eq 0 ]] || { cat "$HOME/.claude/settings.json"; return 1; }
-}
-
-@test "a harness hook whose command changed is replaced, and one dropped from the settings is removed" {
-    mkdir -p "$HOME/.claude"
-    touch "$REPO/global/hooks/quality-gate.sh"
-    echo '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash \"$HOME/.claude/hooks/loop-stop.sh\" --new"}]}]}}' > "$REPO/global/claude/settings.json"
-    echo '{"hooks": {
-        "Stop": [{"hooks": [{"type": "command", "command": "\"$HOME/.claude/hooks/loop-stop.sh\""}, {"type": "command", "command": "notify"}]}],
-        "SessionStart": [{"hooks": [{"type": "command", "command": "\"$HOME/.claude/hooks/quality-gate.sh\""}]}]}}' > "$HOME/.claude/settings.json"
-
-    harness install
-
-    run jq -e '([.hooks.Stop[].hooks[].command] | sort) == (["bash \"$HOME/.claude/hooks/loop-stop.sh\" --new", "notify"] | sort)
-        and (has("SessionStart") | not) and (.hooks | has("SessionStart") | not)' "$HOME/.claude/settings.json"
-    [[ "$status" -eq 0 ]] || { cat "$HOME/.claude/settings.json"; return 1; }
+    for file in "$HOME/.claude/settings.json" "$HOME/.codex/hooks.json"; do
+        jq -e --argjson mine "$mine" '.hooks == $mine.hooks' "$file" >/dev/null || { cat "$file"; return 1; }
+    done
+    run harness doctor
+    [[ "$output" == *"no retired harness hooks"* ]] || { echo "$output"; return 1; }
 }
 
 @test "undo restores the newest of two backups made in the same second" {
@@ -499,17 +474,6 @@ snapshot() {
     [[ "$output" == *"~/.local/bin is on PATH"* ]] || return 1
 }
 
-@test "doctor reports whether the stall watcher is enabled" {
-    harness install
-    run harness doctor
-    [[ "$output" == *"Claude stall watcher not enabled (run: harness install)"* ]] || { echo "$output"; return 1; }
-
-    echo '{"hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "stall-watch.sh", "asyncRewake": true, "timeout": 14400}]}]}}' > "$REPO/global/claude/settings.json"
-    harness install
-    run harness doctor
-    [[ "$output" == *"Claude stall watcher enabled"* && "$output" != *"stall watcher not enabled"* ]] || { echo "$output"; return 1; }
-}
-
 @test "validate requires a license and a semver metadata.version on every skill" {
     printf -- '---\nname: demo\ndescription: Demo skill\n---\nBody\n' > "$REPO/skills/demo/SKILL.md"
     run harness validate
@@ -569,17 +533,17 @@ snapshot() {
     [[ "$output" == *"skills/demo: missing 'metadata.version' (semver)"* ]] || return 1
 }
 
-@test "without Codex, install and doctor skip its links and hook instead of failing" {
+@test "without Codex, install and doctor skip its links instead of failing" {
     rmdir "$CODEX_HOME"
     mkdir -p "$TEST_TMP/bin" && ln -s "$(command -v jq)" "$TEST_TMP/bin/jq"
     export PATH="$TEST_TMP/bin:/usr/bin:/bin"   # no codex command
     run harness install
     [[ "$status" -eq 0 ]] || return 1
-    [[ "$output" == *"Codex not found; its links and hooks were skipped"* ]] || return 1
+    [[ "$output" == *"Codex not found; its links were skipped"* ]] || return 1
     [[ ! -e "$CODEX_HOME" ]] || return 1
     [[ "$(readlink "$HOME/.claude/CLAUDE.md")" == "$REPO/global/AGENTS.md" ]] || return 1
     run harness doctor
-    [[ "$output" == *"Codex not installed; its links and guard hook are skipped"* ]] || return 1
+    [[ "$output" == *"Codex not installed; its links are skipped"* ]] || return 1
     [[ "$output" != *".codex"* ]] || { echo "$output"; return 1; }
     [[ "$output" == *"links installed"* && "$output" != *"need attention"* ]] || { echo "$output"; return 1; }
 }
@@ -592,7 +556,6 @@ snapshot() {
     run harness install
     [[ "$status" -eq 0 ]] || return 1
     [[ "$(readlink "$CODEX_HOME/AGENTS.md")" == "$REPO/global/AGENTS.md" ]] || return 1
-    jq -e '.hooks.PreToolUse[0].hooks[0].command == "guard-bash.sh"' "$CODEX_HOME/hooks.json" >/dev/null || return 1
 }
 
 @test "install adds missing skill packs for both tools through a pinned skills CLI, and skips installed ones" {
@@ -637,82 +600,91 @@ snapshot() {
 @test "check --fast --list picks the suites that cover the changed files" {
     git -C "$REPO" init -q
     mkdir -p "$REPO/tests"
-    touch "$REPO/tests/hooks.bats" "$REPO/tests/gate.bats" "$REPO/tests/init.bats" "$REPO/tests/harness.bats" "$REPO/tests/loop.bats"
+    touch "$REPO/tests/codex.bats" "$REPO/tests/init.bats" "$REPO/tests/harness.bats"
     run harness check --fast --list
-    [[ "$output" == *"tests/gate.bats"* && "$output" == *"tests/harness.bats"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"tests/init.bats"* && "$output" == *"tests/harness.bats"* ]] || { echo "$output"; return 1; }
 
     git -C "$REPO" add -A
     git -C "$REPO" -c user.email=t@t -c user.name=t commit -qm base
     run harness check --fast --list
     [[ "$status" -eq 0 && -z "$output" ]] || { echo "clean tree selected: $output"; return 1; }
 
-    echo "# change" >> "$REPO/global/hooks/guard-bash.sh"
+    echo "# change" >> "$REPO/global/codex/rules/momotombo.rules"
     echo "# doc" > "$REPO/project/docs/new.md"
     run harness check --fast --list
-    [[ "$output" == $'tests/gate.bats\ntests/hooks.bats\ntests/init.bats' ]] || { echo "$output"; return 1; }
+    [[ "$output" == $'tests/codex.bats\ntests/init.bats' ]] || { echo "$output"; return 1; }
 }
 
-@test "check --fast skips deleted suites, and a change to bin/harness runs the gate suite" {
+@test "check --fast skips deleted suites, and a change to bin/harness runs the CLI suites" {
     git -C "$REPO" init -q
     mkdir -p "$REPO/tests"
-    touch "$REPO/tests/harness.bats" "$REPO/tests/init.bats" "$REPO/tests/loop.bats" "$REPO/tests/gate.bats"
+    touch "$REPO/tests/harness.bats" "$REPO/tests/init.bats" "$REPO/tests/old.bats"
     git -C "$REPO" add -A
     git -C "$REPO" -c user.email=t@t -c user.name=t commit -qm base
 
-    git -C "$REPO" rm -q tests/loop.bats
+    git -C "$REPO" rm -q tests/old.bats
     run harness check --fast --list
     [[ "$status" -eq 0 && -z "$output" ]] || { echo "$output"; return 1; }
 
     echo "# change" >> "$REPO/bin/harness"
     run harness check --fast --list
-    [[ "$output" == $'tests/gate.bats\ntests/harness.bats\ntests/init.bats' ]] || { echo "$output"; return 1; }
+    [[ "$output" == $'tests/harness.bats\ntests/init.bats' ]] || { echo "$output"; return 1; }
 }
 
-@test "check --help and loop --help print the help" {
+@test "check --help prints the help, and the retired commands are gone" {
     run harness check --help
     [[ "$status" -eq 0 && "$output" == *"harness check [--fast] [--list]"* ]] || { echo "$output"; return 1; }
-    run harness loop --help
-    [[ "$status" -eq 0 && "$output" == *"harness loop start"* ]] || { echo "$output"; return 1; }
+    for command in mode loop; do
+        run harness "$command"
+        [[ "$status" -ne 0 && "$output" == *"unknown command: $command"* ]] || { echo "$output"; return 1; }
+    done
 }
 
-@test "mode is light by default, switches, and shows when MOMOTOMBO_GATE overrides it" {
-    unset MOMOTOMBO_GATE
-    run harness mode
-    [[ "$status" -eq 0 && "$output" == "light: "* ]] || { echo "$output"; return 1; }
-    run harness mode strict
-    [[ "$status" -eq 0 && "$output" == "strict: "* ]] || { echo "$output"; return 1; }
-    [[ "$(cat "$HOME/.local/state/momotombo-harness/mode")" == strict ]] || return 1
-    MOMOTOMBO_GATE=off run harness mode status
-    [[ "$output" == "strict: "*"MOMOTOMBO_GATE=off is set and wins"* ]] || { echo "$output"; return 1; }
-    run harness mode light
-    [[ "$output" == "light: "* ]] || { echo "$output"; return 1; }
-    run harness mode turbo
-    [[ "$status" -ne 0 && "$output" == *"unknown mode: turbo"* ]] || return 1
-    run harness mode light extra
-    [[ "$status" -ne 0 ]] || return 1
-}
-
-@test "install keeps the chosen mode and doctor reports it" {
-    harness mode strict
-    harness install
-    [[ "$(cat "$HOME/.local/state/momotombo-harness/mode")" == strict ]] || return 1
+@test "install removes every retired hook from an existing setup, undo brings them back, and doctor flags them" {
+    mkdir -p "$HOME/.claude/hooks" "$HOME/.codex/hooks"
+    retired="guard-bash read-guard format-on-edit comment-guard stall-watch loop-stop quality-gate"
+    for name in $retired; do
+        for home in .claude .codex; do ln -s "$REPO/global/hooks/$name.sh" "$HOME/$home/hooks/$name.sh"; done
+    done
+    # shellcheck disable=SC2086 # one argument per name
+    jq -n '{theme: "dark", hooks: {
+        PreToolUse: [$ARGS.positional[] | {matcher: "Bash", hooks: [{type: "command", command: "\"$HOME/.claude/hooks/\(.).sh\""}]}],
+        PostToolUse: [{matcher: "Edit", hooks: [{type: "command", command: "bash \"$HOME/.codex/hooks/format-on-edit.sh\" --new"}, {type: "command", command: "mine"}]}]}}' \
+        --args $retired > "$HOME/.claude/settings.json"
+    cp "$HOME/.claude/settings.json" "$HOME/.codex/hooks.json"
     run harness doctor
-    [[ "$output" == *"mode strict: "* ]] || { echo "$output"; return 1; }
-}
+    for name in $retired; do
+        [[ "$status" -ne 0 && "$output" == *"settings.json still runs $name.sh"* && "$output" == *"hooks.json still runs $name.sh"* ]] || { echo "$output"; return 1; }
+    done
 
-@test "install drops the retired comment guard from an existing setup, and doctor flags it until then" {
-    harness install
-    echo '{"hooks": {"PostToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "\"$HOME/.claude/hooks/comment-guard.sh\""}, {"type": "command", "command": "mine"}]}]}}' > "$HOME/.claude/settings.json"
-    echo '{"hooks": {"PostToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "bash \"$HOME/.codex/hooks/comment-guard.sh\""}]}]}}' > "$HOME/.codex/hooks.json"
-    for home in .claude .codex; do ln -s "$REPO/global/hooks/comment-guard.sh" "$HOME/$home/hooks/comment-guard.sh"; done
-    run harness doctor
-    [[ "$status" -ne 0 && "$output" == *"settings.json still runs comment-guard.sh"* && "$output" == *"hooks.json still runs comment-guard.sh"* ]] || { echo "$output"; return 1; }
-
+    run harness install --dry-run
+    [[ "$output" == *"would remove the retired harness hooks from ~/.codex/hooks.json"* ]] || { echo "$output"; return 1; }
+    ! grep -q 'would link .*/hooks/' <<<"$output" || return 1
     run harness install
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
-    [[ "$(jq -c '[.hooks.PostToolUse[].hooks[].command]' "$HOME/.claude/settings.json")" == '["mine"]' ]] || return 1
-    ! grep -q comment-guard "$HOME/.codex/hooks.json" || return 1
-    [[ ! -L "$HOME/.claude/hooks/comment-guard.sh" && ! -L "$HOME/.codex/hooks/comment-guard.sh" ]] || return 1
+    for file in "$HOME/.claude/settings.json" "$HOME/.codex/hooks.json"; do
+        jq -e '.theme == "dark" and .hooks == {PostToolUse: [{matcher: "Edit", hooks: [{type: "command", command: "mine"}]}]}' "$file" >/dev/null || { cat "$file"; return 1; }
+    done
+    [[ -z "$(ls "$HOME/.claude/hooks" "$HOME/.codex/hooks" | grep '\.sh')" ]] || return 1
     run harness doctor
-    [[ "$output" != *"still runs"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"no retired harness hooks"* && "$output" != *"still runs"* ]] || { echo "$output"; return 1; }
+
+    harness undo --yes
+    grep -q 'guard-bash.sh' "$HOME/.claude/settings.json" && grep -q 'guard-bash.sh' "$HOME/.codex/hooks.json" || return 1
+}
+
+@test "the versioned settings wire no hooks and protect secrets" {
+    run jq -e '(has("hooks") | not)
+        and (.statusLine.command | contains(".claude/statusline.sh"))
+        and (.permissions.deny | contains(["Read(**/.env)", "Read(**/.env.keys)", "Read(**/.env.vault)", "Read(**/.env.me)", "Read(**/.env.prod)", "Read(**/.env.docker)", "Read(**/.env.backup)"]))
+        and (.permissions.deny | map(select(contains("example"))) | length == 0)' "$PROJECT_DIR/global/claude/settings.json"
+    [[ "$status" -eq 0 ]] || return 1
+    [[ -x "$PROJECT_DIR/global/claude/statusline.sh" && ! -e "$PROJECT_DIR/global/hooks" && ! -e "$PROJECT_DIR/global/codex/hooks.json" ]] || return 1
+}
+
+@test "status line shows model, directory, branch, context, and cost" {
+    git -C "$REPO" init -q -b feature/demo
+    run bash -c "jq -n --arg d '$REPO' '{model: {display_name: \"Opus\"}, workspace: {current_dir: \$d}, context_window: {used_percentage: 42.4}, cost: {total_cost_usd: 1.234}}' | '$PROJECT_DIR/global/claude/statusline.sh'"
+    [[ "$status" -eq 0 ]] || return 1
+    [[ "$output" == "Opus · $(basename "$REPO") · feature/demo* · ctx 42% · \$1.23" ]] || { echo "$output"; return 1; }
 }

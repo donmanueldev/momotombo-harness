@@ -9,19 +9,20 @@
 # example: EVAL_SETUP='composer install -q && npm ci && cp "$APP_ENV_FILE" .env'.
 # EVAL_AGENT sets the agent command; the task text is appended as the last argument. The default
 # runs Claude Code headless with permissions bypassed, which is why each task gets a throwaway
-# worktree. The harness guard hook still blocks pushes and history rewrites.
+# worktree and its settings deny pushes and GitHub writes.
 set -euo pipefail
 
 repo=$(cd "$1" && git rev-parse --show-toplevel)
 label="$2"
 here="$(cd "$(dirname "$0")" && pwd)"
-agent="${EVAL_AGENT:-claude -p --permission-mode bypassPermissions}"
 setup="${EVAL_SETUP:-}"
 base=$(git -C "$repo" rev-parse HEAD)
 stamp=$(date +%Y%m%d-%H%M%S)
 work="${TMPDIR:-/tmp}/harness-eval-$stamp"
 results="$here/results/$label-$stamp.jsonl"
 mkdir -p "$work" "$here/results"
+echo '{"permissions": {"deny": ["Bash(git push *)", "Bash(git * push *)", "Bash(gh *)"]}}' > "$work/settings.json"
+agent="${EVAL_AGENT:-claude -p --permission-mode bypassPermissions --settings $work/settings.json}"
 
 for task in "$here"/tasks/*.md; do
     name=$(basename "$task" .md)
