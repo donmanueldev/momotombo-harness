@@ -303,7 +303,7 @@ report_retired() {
         if [ -f "$AGENTS_HOME/skills/$name/SKILL.md" ] || [ -f "$CLAUDE_HOME/skills/$name/SKILL.md" ]; then old+=("$name"); fi
     done
     if [ ${#old[@]} -gt 0 ]; then
-        warn "no longer global: ${old[*]}. Remove with: npx skills@1.8.1 remove -g ${old[*]} -y"
+        warn "no longer global: ${old[*]}. Run 'harness init' in your Expo and iOS projects, then: npx skills@1.8.1 remove -g ${old[*]} -y"
     fi
     for name in "${RETIRED_PLUGINS[@]}"; do
         if jq -e --arg p "$name" '.enabledPlugins[$p] == true' "$CLAUDE_HOME/settings.json" >/dev/null 2>&1; then

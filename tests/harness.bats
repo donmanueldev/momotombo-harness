@@ -628,7 +628,7 @@ snapshot() {
     cp "$TEST_TMP/s.json" "$HOME/.claude/settings.json"
     for command in install doctor; do
         run harness "$command"
-        [[ "$output" == *"skills@1.8.1 remove -g write-swift -y"* && "$output" == *"claude plugin disable expo@claude-plugins-official --scope user"* && "$output" != *"mine@me"* ]] || { echo "$output"; return 1; }
+        [[ "$output" == *"harness init' in your Expo and iOS projects, then: npx skills@1.8.1 remove -g write-swift -y"* && "$output" == *"claude plugin disable expo@claude-plugins-official --scope user"* && "$output" != *"mine@me"* ]] || { echo "$output"; return 1; }
     done
     [[ -f "$HOME/.agents/skills/write-swift/SKILL.md" ]] || return 1
     jq -e '.enabledPlugins | length == 2' "$HOME/.claude/settings.json" >/dev/null || return 1
