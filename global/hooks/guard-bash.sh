@@ -186,6 +186,7 @@ normalize() {
         -e 's/\$\{?IFS\}?/ /g' \
         -e 's/\$\{HOME\}/$HOME/g' \
         -e 's/\$\{PWD\}|\$PWD|\$\(pwd( -[LP])?\)|`pwd( -[LP])?`/./g' \
+        -e 's/(^|[[:space:];])[0-9]+([<>])/\1\2/g' \
         -e 's/<<<|<<-?[[:space:]]*[^[:space:];|&<>()]*/ /g' \
         -e 's/(\&\&|\|\||\||;|\$\(|[()`&])/;/g' \
         -e 's/(^|[[:space:];])[{}]([[:space:];]|$)/\1;\2/g' \
@@ -265,6 +266,9 @@ protect_main() {
     return 0
 }
 
+plain_path_re='^(~/)?[[:alnum:]_./@+%,=-]+$'
+lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
+
 # git clean -f may delete one named path inside the repository, never the whole tree or a path the
 # guard can't resolve.
 check_clean() {
@@ -290,10 +294,19 @@ check_clean() {
     if [ ${#paths[@]} -eq 0 ] || [ "${xargs_seen:-0}" -eq 1 ] || [ -n "$alt" ]; then
         block "git clean -f without a path deletes every untracked file; name the path to clean"
     fi
+    # What a substitution, a here-string, or $'...' leaves on the command line can't be read here.
+    case "$command" in
+        *"\$("* | *'`'* | *'<<<'* | *"\$'"*) block "git clean -f next to a substitution or a here-string can't be checked; run it on its own" ;;
+    esac
     root=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || root=""
     for t in "${paths[@]}"; do
-        case "$t" in
-            Q | :* | *[\$\{\*\?\[]*) block "git clean -f on $t can delete more than one path; name it literally" ;;
+        [[ "$t" != Q && "$t" =~ $plain_path_re ]] ||
+            block "git clean -f only takes plain literal paths (no spaces, globs, or variables)"
+        while [[ "$t" == */ ]]; do t=${t%/}; done
+        # Judged by name, not only by where it resolves: a cd in a subshell can leave $dir wrong.
+        case "/$t" in
+            */. | */.. | /) block "git clean -f needs the name of the path to clean, not . or .." ;;
+            */../*) [ "$(lower "${t##*/}")" != "$(lower "${root##*/}")" ] || block "git clean -f on $t can be the repository itself" ;;
         esac
         absolute_path "$repo" "$t"
         # git prints the physical root; the working directory may reach it through a symlink.
@@ -596,7 +609,7 @@ check_git() {
             { [ $worktree -eq 1 ] || [ $staged -eq 0 ]; } && [ $all -eq 1 ] && block "git restore . discards every uncommitted change"
             ;;
         checkout | switch)
-            local new="" want="" flag="" track=0 files=0 r=${alt:-$repo}
+            local new="" want="" flag="" track=0 endopts=0 files=0 r=${alt:-$repo}
             local pos=()
             for t in "$@"; do
                 if [ -n "$want" ]; then
@@ -605,8 +618,8 @@ check_git() {
                     want=""; continue
                 fi
                 case "$t" in . | ./ | :/) [ "$sub" = checkout ] && block "git checkout . discards every uncommitted change" ;; esac
-                [ "$t" = "--" ] && { files=1; continue; }
-                [ $files -eq 1 ] && continue
+                [ $endopts -eq 1 ] && { files=1; continue; }
+                [ "$t" = "--" ] && { endopts=1; continue; }
                 case "$t" in
                     -b | -c | --orphan | --create) want=new; flag=$t ;;
                     -B | -C | --force-create) want=force; flag=$t ;;
@@ -632,6 +645,14 @@ check_git() {
             if [ -n "$new" ]; then
                 switched_repo=$r
                 switched_branch=$new
+            fi
+            ;;
+        worktree)
+            # The new directory doesn't exist yet, so commands that go into it are judged in this repo.
+            if [ "${1:-}" = add ] && [[ " $* " != *" -b "* && " $* " != *" -B "* ]]; then
+                for t in "$@"; do
+                    is_main "$t" && { switched_repo=$repo; switched_branch=$t; }
+                done
             fi
             ;;
         symbolic-ref)

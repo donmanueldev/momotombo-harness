@@ -484,6 +484,8 @@ cat .env'; do
         'git clean -fde keep.txt build' \
         "git clean -fd $TEST_TMP/build" \
         'cd app && git clean -fd ../build' \
+        'git clean -fd build/ 2>/dev/null' \
+        '(cd app && make) && git clean -fd build' \
         'git -C app clean -f tmp.txt' || return 1
     ln -s "$TEST_TMP" "$BATS_TEST_TMPDIR/link"
     CWD=$BATS_TEST_TMPDIR/link expect_allowed 'git clean -fd build' || return 1
@@ -515,7 +517,20 @@ cat .env'; do
         'git clean -f --exc build' \
         'git clean -f -ekeepe . build' \
         'echo . | xargs git clean -fd build' \
-        'bash -c "git clean -fd"' || return 1
+        'bash -c "git clean -fd"' \
+        'git clean -fd 2>/dev/null' \
+        'git clean -fdx 2>&1 | tail -5' \
+        'git clean -fd >/dev/null 2>&1' \
+        'sudo git clean -fd 2>/dev/null || true' \
+        'git clean -fd <<< x' \
+        '(cd app && make) && git clean -fd .' \
+        'cd app && cd - && git clean -fd ..' \
+        "(cd app) && git clean -fd ../${TEST_TMP##*/}" \
+        'git clean -fd build/$(echo ..)' \
+        'git clean -fd build/`echo ..`' \
+        'git clean -fd build $(git ls-files -o)' \
+        "git clean -fd \$'\\x2e'" \
+        'git clean -fd ~+' || return 1
 }
 
 @test "guard treats quoted text given to non-executing commands as data" {
@@ -889,6 +904,15 @@ E" || return 1
     git -C "$TEST_TMP" switch -q -c develop
     expect_blocked 'git push' 'git push origin' 'git push origin develop' 'git rebase feature/x' 'git branch -D develop' || return 1
     expect_allowed 'git commit -m x' 'git merge --no-ff feature/x' 'git cherry-pick abc123' 'git pull origin feature/x' || return 1
+    expect_blocked \
+        'git checkout main && git merge develop' \
+        'git checkout main 2>/dev/null && git merge develop' \
+        'git switch main 2>&1 && git commit -m x' \
+        'git checkout main >/dev/null 2>&1; git merge develop' \
+        'git checkout -q main -- && git merge develop' \
+        'git worktree add ../w main && git -C ../w merge develop' || return 1
+    expect_allowed 'git checkout main -- README.md && git commit -m x' 'git worktree add ../w feature/x && git -C ../w commit -m x' \
+        'git worktree add -b feature/y ../w main && git -C ../w commit -m x' || return 1
     git -C "$TEST_TMP" switch -q -c feature/x
     expect_blocked 'git rebase origin/develop main' || return 1
     expect_allowed 'git rebase origin/develop' 'git pull origin develop' || return 1
