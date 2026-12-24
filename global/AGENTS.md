@@ -36,7 +36,6 @@ Only for bulk reading, parallel work on separate files, or the reviews below. Th
 | The diff before a PR | `reviewer` | sonnet | session model, medium |
 | Auth, payments, PII, uploads | `security-reviewer` | opus | session model, high |
 | Screenshots of design work | `design-critic` | opus | session model, high |
-| Comments, on request | `comment-sicko` | sonnet | session model, medium |
 | Parallel code task | `worker` | opus | session model, high |
 
 ## Long commands

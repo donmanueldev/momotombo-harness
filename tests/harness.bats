@@ -373,6 +373,31 @@ snapshot() {
     ! grep -q '^sandbox_mode' "$REPO/global/codex/agents/git-ops.toml" || return 1
 }
 
+@test "validate rejects an agent that preloads a skill only the user may start" {
+    printf -- '---\nname: demo\ndescription: Demo skill\ndisable-model-invocation: true\nlicense: MIT\nmetadata:\n  version: "1.0.0"\n---\nBody\n' > "$REPO/skills/demo/SKILL.md"
+    run harness validate
+    [[ "$status" -ne 0 && "$output" == *"skills/demo"*"agents/openai.yaml"* ]] || { echo "$output"; return 1; }
+    mkdir -p "$REPO/skills/demo/agents"
+    printf 'policy:\n  allow_implicit_invocation: false\n' > "$REPO/skills/demo/agents/openai.yaml"
+    run harness validate
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    printf -- '---\nname: git-ops\ndescription: Git\nmodel: haiku\nskills:\n  - demo\n---\nBody\n' > "$REPO/global/claude/agents/git-ops.md"
+    harness codex-agents
+    run harness validate
+    [[ "$status" -ne 0 && "$output" == *"git-ops: preloads 'demo', which has disable-model-invocation"* ]] || { echo "$output"; return 1; }
+}
+
+@test "only the user starts commit and open-pr, and git-ops still gets git-conventions" {
+    for skill in commit open-pr; do
+        grep -q '^disable-model-invocation: true$' "$PROJECT_DIR/skills/$skill/SKILL.md" || return 1
+        grep -q '^agent: git-ops$' "$PROJECT_DIR/skills/$skill/SKILL.md" || return 1
+        grep -q '^  allow_implicit_invocation: false$' "$PROJECT_DIR/skills/$skill/agents/openai.yaml" || return 1
+    done
+    ! grep -q '^disable-model-invocation' "$PROJECT_DIR/skills/git-conventions/SKILL.md" || return 1
+    grep -q '^  - git-conventions$' "$PROJECT_DIR/global/claude/agents/git-ops.md" || return 1
+    grep -q 'Conventional Commits in English' "$PROJECT_DIR/global/codex/agents/git-ops.toml" || return 1
+}
+
 @test "the reviewer can only read, in Claude and in Codex" {
     grep -q '^tools: Read, Grep, Glob$' "$PROJECT_DIR/global/claude/agents/reviewer.md" || return 1
     grep -q '^sandbox_mode = "read-only"$' "$PROJECT_DIR/global/codex/agents/reviewer.toml" || return 1
@@ -590,6 +615,23 @@ snapshot() {
     rm -r "$HOME/.agents/skills/beta"
     PATH="$TEST_TMP/bin:$PATH" run harness install
     grep -q -- "--skill beta" "$TEST_TMP/npx-calls" && ! grep -q -- "--skill alpha" "$TEST_TMP/npx-calls" || return 1
+}
+
+@test "install names the skills and plugins that stopped being global and leaves them in place" {
+    harness install
+    run harness doctor
+    [[ "$output" != *"no longer global"* ]] || { echo "$output"; return 1; }
+
+    mkdir -p "$HOME/.agents/skills/write-swift"
+    echo x > "$HOME/.agents/skills/write-swift/SKILL.md"
+    jq '.enabledPlugins = {"expo@claude-plugins-official": true, "mine@me": true}' "$HOME/.claude/settings.json" > "$TEST_TMP/s.json"
+    cp "$TEST_TMP/s.json" "$HOME/.claude/settings.json"
+    for command in install doctor; do
+        run harness "$command"
+        [[ "$output" == *"harness init' in your Expo and iOS projects, then: npx skills@1.8.1 remove -g write-swift -y"* && "$output" == *"claude plugin disable expo@claude-plugins-official --scope user"* && "$output" != *"mine@me"* ]] || { echo "$output"; return 1; }
+    done
+    [[ -f "$HOME/.agents/skills/write-swift/SKILL.md" ]] || return 1
+    jq -e '.enabledPlugins | length == 2' "$HOME/.claude/settings.json" >/dev/null || return 1
 }
 
 @test "check --fast --list picks the suites that cover the changed files" {

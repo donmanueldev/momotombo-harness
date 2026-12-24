@@ -15,7 +15,7 @@ The Momotombo agent harness for Claude Code and Codex. It has two layers:
 - `skills/<name>/` → `~/.claude/skills/` and `~/.agents/skills/` (Codex): skills shared by both tools.
 - `bin/harness`: the CLI (`install`, `init`, `status`, `doctor`, `undo`, `check`, `validate`, `codex-agents`, `mode`, `loop`).
 - `tests/`: Bats suites. CI runs `bin/harness check` (ShellCheck, `validate`, Bats) on macOS. `tests/evals/` holds the before/after evals, run by hand (they cost tokens).
-- `global/skill-packs.txt`: skills from other authors that `harness install` adds by reference with a pinned skills CLI, for both tools (the CLI is pinned; skill content follows each repo's default branch). Add a skill there instead of copying it into `skills/`.
+- `global/skill-packs.txt`: skills from other authors that `harness install` adds by reference with a pinned skills CLI, for both tools (the CLI is pinned; skill content follows each repo's default branch). Add a skill there instead of copying it into `skills/`. One that serves a single stack goes in `project/skill-packs.txt`, and `harness init` adds it to the project.
 
 ## Commands
 
@@ -35,7 +35,7 @@ bin/harness check --fast --list # which suites the fast check would run
 - Run `bin/harness check` before committing. When you add a hook, a test file, or a CLI command, map it in `check_suites` in `bin/harness` so the fast check runs its suite.
 - Bats runs on macOS bash 3.2, where a failing `[[ ]]` mid-test does NOT fail the test. End every `[[ ]]` assertion with `|| return 1`.
 - Every subagent exists for both tools: `global/claude/agents/<name>.md` and `global/codex/agents/<name>.toml`, with the same name and role. The `.md` is the source: edit it, then run `bin/harness codex-agents` to regenerate the `.toml`, which also inlines the skills the agent preloads (`skills:`), so regenerate after editing one of those skills too (`validate` fails on drift). The routing tables in `global/AGENTS.md` and `README.md` must match each agent's `model:` (`validate` checks them).
-- Commit and PR formats live only in `skills/git-conventions/SKILL.md`. The `git-ops` agent and the `commit` and `open-pr` skills point to it; don't copy the rules elsewhere.
+- Commit and PR formats live only in `skills/git-conventions/` (pull requests in `references/pull-requests.md`). The `git-ops` agent and the `commit` and `open-pr` skills point to it; don't copy the rules elsewhere.
 - Changes to `global/hooks/guard-bash.sh` need a blocked case and an allowed case in `tests/hooks.bats`.
 - The harness's own scripts use no compiled tools and no other interpreters: bash plus `jq`, so installing it needs nothing else (`npx` only fetches the skill packs and the Codely skill, and is skipped when missing).
 - Don't add skills that already ship through plugins, Laravel Boost, or the Codely skills.

@@ -18,7 +18,7 @@ Most AI slop has six causes. The harness answers each one:
 | Big changes nobody can review | For a large feature, the agent posts the data shape, contracts, and phases before building, and stops only for what crosses the approval boundary |
 | The same mistake comes back | A correction becomes a lint rule, test, or script; otherwise a versioned rule (Laravel Boost `record-rule`, or `codely-doc-create` outside Laravel) |
 | "Done" without proof | Agents verify what they changed and report exactly what ran |
-| Generic, flat screens | Real references studied first, a visual direction before code, one design skill per surface, a bar for depth and identity, and a fresh critic that sees only the screenshots (`playbooks/ui.md`) |
+| Generic, flat screens | One design skill per surface and a look at the screenshot. For a big feature or when you ask for `momotombo-mode`: real references first, a bar for depth and identity, and a fresh critic that sees only the screenshots (`playbooks/ui.md`) |
 | Generic, unsafe code | Principles for code, tests, architecture, and security, stack conventions, and reviews when you integrate |
 
 ## Two layers
@@ -30,8 +30,8 @@ harness install                            harness init
 ~/.claude + ~/.codex + ~/.agents           AGENTS.md (= CLAUDE.md): commands + docs map
   · global instructions (one file)         docs/: conventions that grow with every correction
   · momotombo-mode: playbooks + principles codely-doc-create, pinned in skills-lock.json
-  · 7 subagents, routed by model
-  · git-conventions, /commit, /open-pr, no-comments
+  · 6 subagents, routed by model
+  · git-conventions, /commit, /open-pr
   · guard hook, format-on-edit, quality gate (strict mode only), loop hook, stall watcher, Codex rules
   · status line, settings
 ```
@@ -49,7 +49,7 @@ harness doctor
 
 `install` never deletes your data:
 - A file that differs from the harness is kept, unless you pass `--force`. With `--force` it is backed up first.
-- Settings are **merged**: other tools' hooks and your keys stay, permissions are combined, and the keys the harness sets (`model`, `statusLine`, `attribution`, `enabledPlugins`, its own hooks) take the harness's value. The previous file is backed up first.
+- Settings are **merged**: other tools' hooks and your keys stay, permissions are combined, and the keys the harness sets (`model`, `statusLine`, `attribution`, its own hooks) take the harness's value. The previous file is backed up first.
 - `harness undo` restores the last backup. Backups live in `~/.local/state/momotombo-harness/backups` (override with `HARNESS_BACKUP_DIR`), outside the checkout, because they hold copies of your own config.
 
 In Codex, approve the guard hook once with `/hooks`.
@@ -62,6 +62,8 @@ harness install    # needed: it also removes the hooks that were retired from yo
 harness doctor
 ```
 
+Skills and plugins for one stack are no longer global: `install` prints the commands that remove or turn them off on the machine. First run `harness init` in each Expo or iOS project, which adds them there. Two cases need the command in their kitchen: converting Java to Kotlin (`kitchens/android.md`) and Swift modules in an Expo app (`kitchens/ios.md`).
+
 `install` never turns strict mode on. In each product repo, ask the agent to update `check:fast` from its kitchen: the old one ran the whole suite.
 
 ## Start a product
@@ -70,6 +72,8 @@ harness doctor
 cd ~/momotombo/my-product
 harness init                     # detects Laravel, PHP, React, Expo, Go, Rust, Android, iOS, or pass --stack laravel,react
 ```
+
+`init` also adds the skills only that stack needs (`project/skill-packs.txt`): Appllama's and the Expo and Software Mansion plugins on Expo, `write-swift` on iOS. Commit them. Claude plugins are downloaded per clone, so each teammate runs `harness init` once.
 
 Then fill in the Architecture section of `AGENTS.md`, trim the seeded `docs/`, ask the agent to set up the kitchen (lint, static analysis, and the check commands for your stack, from `skills/momotombo-mode/kitchens/`), and commit.
 
@@ -116,7 +120,6 @@ One table drives both tools (`global/AGENTS.md`):
 | `reviewer` | sonnet | session model, medium | failures in behavior, security, or requirements, before a PR (read-only) |
 | `security-reviewer` | opus | session model, high | authz, injection, secrets, payments, uploads |
 | `design-critic` | opus | session model, high | critique of new or redesigned screens, from screenshots |
-| `comment-sicko` | sonnet | session model, medium | comments that don't earn their place (via `no-comments`) |
 | `worker` | opus | session model, high | independent code tasks run in parallel |
 
 Claude picks agents from their descriptions. Codex spawns them when the instructions say so.
@@ -160,9 +163,9 @@ global/AGENTS.md         → ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
 global/claude/           Claude agents, status line, settings (merged)
 global/codex/            Codex agents (generated), .rules, hooks (merged)
 global/hooks/            guard-bash.sh, format-on-edit.sh, quality-gate.sh, loop-stop.sh (both tools), stall-watch.sh (Claude)
-global/skill-packs.txt   skills from other authors (Matt Pocock, Emil Kowalski, taste-skill, Appllama, unslop, agent-browser, Kotlin), installed by `harness install`
+global/skill-packs.txt   skills from other authors for any project (Matt Pocock, Emil Kowalski, taste-skill, unslop, agent-browser), installed by `harness install`
 skills/                  → ~/.claude/skills and ~/.agents/skills
-project/                 what `harness init` copies: docs/ seeds and stacks/ lint configs
+project/                 what `harness init` copies (docs/ seeds, stacks/ lint configs) and the skills it adds per stack (skill-packs.txt)
 bin/harness              the CLI (bash + jq)
 tests/                   Bats suites; CI runs them on macOS
 tests/evals/             before/after evals of the harness on a real product repo (by hand; costs tokens)
@@ -183,7 +186,7 @@ Each task in `tests/evals/tasks/` runs headless in its own throwaway worktree. A
 ## Credits
 
 - [Laravel Boost](https://laravel.com/docs/boost) owns Laravel conventions, skills, docs search, and project rules in Laravel projects; the harness adds only what Boost doesn't cover.
-- [pstack](https://github.com/cursor/plugins/tree/main/pstack) by poteto (MIT): `momotombo-mode`, its principles, `no-comments`, and `comment-sicko` are adapted from it.
-- [agent-skills](https://github.com/addyosmani/agent-skills) by Addy Osmani (MIT): the `never-lower-the-bar` and `make-it-observable` principles and the expand/contract migration rule are adapted from it.
+- [pstack](https://github.com/cursor/plugins/tree/main/pstack) by poteto (MIT): `momotombo-mode` and its principles are adapted from it.
+- [agent-skills](https://github.com/addyosmani/agent-skills) by Addy Osmani (MIT): the never-lower-the-bar rule, the logging lens in `production-ready`, and the expand/contract migration rule are adapted from it.
 - Full license notices for both are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - [Codely's agent-harness](https://github.com/CodelyTV/agent-harness) inspired this project. `harness init` installs their `codely-doc-create` skill by reference.

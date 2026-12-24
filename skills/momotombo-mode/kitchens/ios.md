@@ -2,19 +2,7 @@
 
 For native iOS apps (Swift, SwiftUI), Swift packages, and the iOS side of Expo native modules (`modules/<name>/ios`). Verified against the Swift, swift-format, SwiftLint, and Xcode docs (December 2026). Check the installed versions' docs before changing this setup.
 
-The installed skills own the how-to: `write-swift` (modern Swift and SwiftUI), `expo-module` (Expo Modules API, from Swift), `apple-design` for interaction and motion, and `react-native-best-practices` for the bridge to JS. Write new code in Swift; Objective-C only where the project already uses it.
-
-## Tools
-
-| Tool | Catches |
-|---|---|
-| Swift 6 language mode (strict concurrency) | data races, actor isolation mistakes, at compile time |
-| swift-format (`swift format`, ships with the toolchain) | formatting |
-| SwiftLint (`--strict`) | force unwraps, force casts, complexity, style |
-| Periphery (`periphery scan`) | unused declarations, protocols, and imports across the project |
-| `xcodebuild analyze`, clang-format | Objective-C memory and logic issues, formatting |
-| Swift Testing / XCTest (`xcodebuild test`, `swift test`) | behavior |
-| argent (`argent-ui-testing`, `argent-create-e2e`) | the flow on a real simulator, recorded as an e2e test |
+`harness init` adds `write-swift` (modern Swift and SwiftUI); in an Expo app with Swift modules, add it with `npx skills@1.8.1 add emilkowalski/skills --skill write-swift -a claude-code -a codex -y`. There, `expo-module` owns the Expo Modules API and `react-native-best-practices` the bridge to JS. Write new code in Swift; Objective-C only where the project already uses it.
 
 ## Setup
 
@@ -40,11 +28,4 @@ The installed skills own the how-to: `write-swift` (modern Swift and SwiftUI), `
 5. Verify on a simulator: set it up with argent (`argent-targets`), run the app, drive the changed flow, and save it as an e2e test (`argent-create-e2e`).
 6. Prove it: a force unwrap, a mutable global shared across tasks, and a misformatted line; the check must fail. Revert them.
 
-## App architecture
-
-For a native app: SwiftUI views over `@Observable` models owned by the view or injected through the environment; one model per screen exposing an enum state (loading, loaded, failed). Data access goes through protocols at real seams only (network, persistence, system services), implemented with `URLSession` async/await and SwiftData or Core Data, so tests swap in fakes. Features live in local Swift packages (`Packages/<Feature>`) that depend on shared core packages, never on each other. Test models with Swift Testing and UI flows with argent.
-
-## What this enforces, and what stays with you
-
-- Concurrency bugs fail the build; force unwraps fail the lint; dead code fails Periphery.
-- Still on you: Keychain for secrets (never `UserDefaults`), permission prompts at the moment of use with a clear purpose string, and main-actor UI updates only.
+New apps use SwiftUI over one `@Observable` model per screen, protocols only for network, persistence, and system services, and features in local Swift packages that never depend on each other.

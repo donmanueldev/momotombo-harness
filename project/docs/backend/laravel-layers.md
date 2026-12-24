@@ -75,4 +75,4 @@ Tests can't run without Stripe, and switching providers means rewriting the Acti
 ## 🔗 Related agreements
 
 - [Thin controllers and Actions](thin-controllers-and-actions.md)
-- `momotombo-mode`: `principles/deep-modules.md`, `catalog.md`
+- `momotombo-mode`: `principles/architecture.md`, `catalog.md`
