@@ -13,6 +13,7 @@
 # shellcheck disable=SC2016 # jq filters name jq variables ($base, $c) inside single quotes
 set -euo pipefail
 
+input=$(cat) # read it even in light mode, or the tool writing it gets a broken pipe
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/momotombo-harness"
 case "${MOMOTOMBO_GATE:-}" in
     off) exit 0 ;;
@@ -23,7 +24,6 @@ MAX_ROUNDS=2
 FAST_TIMEOUT=${MOMOTOMBO_FAST_TIMEOUT:-600}
 hooks_dir=$(cd "$(dirname "$(readlink "$0" || echo "$0")")" && pwd)
 
-input=$(cat)
 event=$(jq -r '.hook_event_name // "Stop"' <<<"$input")
 cwd=$(jq -r '.cwd // empty' <<<"$input")
 session=$(jq -r '.session_id // "default"' <<<"$input")
