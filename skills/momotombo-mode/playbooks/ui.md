@@ -21,9 +21,9 @@ These win over a design skill that prefers flat surfaces. A purple-to-blue wash,
    |---|---|
    | Web page, or web app screen | `design-taste-frontend` (page run, or its `references/app-screens.md` run) |
    | Expo | `appllama-app-design-skill`, with `expo-native-ui` for the controls |
-   | Native iOS, native Android | `apple-design`; Material 3 |
+   | Native iOS, native Android | No skill: Apple's Human Interface Guidelines; Material 3 |
 
-   Add a craft skill only for the one job the screen needs: `animate` (`expo-animation` on Expo), `emil-design-eng`, `mobile-native`, `fix-layout-shift`. With an existing brand, keep its colors and typefaces (`--keep palette,type`).
+   Add a craft skill only for the one job the screen needs: `animate` (`expo-animation` on Expo), `mobile-native`, `fix-layout-shift`. With an existing brand, keep its colors and typefaces (`--keep palette,type`).
 
    Write down who uses the screen, the one question it answers first, what is biggest because of that, and the one element only this product would have. Without a `DESIGN.md`, write a short one (palette with roles, type scale, spacing, radius, elevation levels) and put its values in the tokens. Git-ignore `.taste-skill/`.
 4. **Compose the behavior, design the look.** Controls come from the design system (`npx shadcn@latest add <component>`; `@expo/ui` on Expo) and are restyled through tokens and variants. Never hand-write a dialog, select, combobox, date picker, toast, or table, and never use one-off values.

@@ -6,7 +6,7 @@ A project's own `AGENTS.md` and `docs/` win on conflicts. Talk to the user in th
 
 - Work directly in the main session: make the smallest change that solves the request, then verify it with the project's fast check (`**Fast check:**`) and by using what changed. The full check runs once, before the PR.
 - Use the `momotombo-mode` skill only for a big feature, a migration, autonomous work, or when the user asks for it.
-- A new screen or redesign uses one design skill: `design-taste-frontend` on web, `appllama-app-design-skill` on Expo. Look at the screenshot before calling it done.
+- A new screen or redesign uses one design skill: `design-taste-frontend` on web, `appllama-app-design-skill` on Expo. If an Expo, iOS, or Android project lacks its skills, run `harness init` there. Look at the screenshot before calling it done.
 - On `main` or `master`, or when the branch holds other work, create a branch first (`git-conventions`).
 - For a PR or a merge, follow `playbooks/integrate.md` in `momotombo-mode`. It works without loading the skill.
 - Write a comment only for a constraint or a why the code can't show.

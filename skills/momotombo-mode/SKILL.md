@@ -4,7 +4,7 @@ description: Playbooks for large work in a Momotombo project. Use for a big feat
 license: MIT
 metadata:
   author: momotombodevs
-  version: "4.0.0"
+  version: "4.0.1"
   adapted-from: https://github.com/cursor/plugins/tree/main/pstack (MIT), https://github.com/addyosmani/agent-skills (MIT)
 ---
 

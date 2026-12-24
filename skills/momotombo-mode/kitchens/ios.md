@@ -2,7 +2,7 @@
 
 For native iOS apps (Swift, SwiftUI), Swift packages, and the iOS side of Expo native modules (`modules/<name>/ios`). Verified against the Swift, swift-format, SwiftLint, and Xcode docs (December 2026). Check the installed versions' docs before changing this setup.
 
-The installed skills own the how-to: `write-swift` (modern Swift and SwiftUI), `expo-module` (Expo Modules API, from Swift), `apple-design` for interaction and motion, and `react-native-best-practices` for the bridge to JS. Write new code in Swift; Objective-C only where the project already uses it.
+The project's skills own the how-to (`harness init` installs them): `write-swift` (modern Swift and SwiftUI) and, in an Expo app, `expo-module` (Expo Modules API, from Swift) and `react-native-best-practices` for the bridge to JS. Interaction and motion follow Apple's Human Interface Guidelines. Write new code in Swift; Objective-C only where the project already uses it.
 
 ## Setup
 
