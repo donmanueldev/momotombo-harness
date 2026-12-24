@@ -29,7 +29,16 @@ Verified against the Cargo, Clippy, cargo-nextest, and cargo-deny docs (December
    And `clippy.toml`: `allow-unwrap-in-tests = true` and `allow-expect-in-tests = true`, so tests may unwrap. The two `missing_*_doc` lints are off because they demand doc comments; a published crate can turn them back on.
 3. One check command, in a `Makefile` or `justfile`:
    - check: `cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings && cargo nextest run && cargo test --doc && cargo deny check`
-   - fast check, one crate: `cargo clippy --all-targets -- -D warnings && cargo nextest run`
+   - fast check, one crate: a script that runs the tests of the changed modules (a change in `lib.rs` or `main.rs` runs them all):
+     ```bash
+     #!/bin/bash
+     set -euo pipefail
+     changed=$({ git diff --name-only HEAD; git ls-files --others --exclude-standard; } | grep '\.rs$' || true)
+     [ -n "$changed" ] || exit 0
+     tests=$(sed -E 's#^src/(lib|main)\.rs$#all()#; s#^tests/([^/.]+).*#binary(\1)#; s#^src/(.*)\.rs$#test(\1)#; s#/mod\)#)#; s#/#::#g' <<<"$changed" | sort -u | paste -sd '|' -)
+     cargo clippy --all-targets -- -D warnings
+     cargo nextest run --no-tests=pass -E "$tests"
+     ```
    - fast check, workspace: a script that tests the changed crates and the ones that depend on them (Clippy already skips unchanged crates):
      ```bash
      #!/bin/bash
