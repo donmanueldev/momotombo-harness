@@ -4,7 +4,7 @@ description: How Momotombo repositories stage, commit, branch, push, and open pu
 license: MIT
 metadata:
   author: momotombodevs
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Git conventions
@@ -14,7 +14,7 @@ metadata:
 1. Run `git status --short`, `git branch --show-current`, and `git diff` / `git diff --cached` to see what is actually changing.
 2. Stage only the paths that belong to the requested change, listing each path explicitly. Never use `git add -A` or `git add .` when unrelated or untracked files are present.
 3. Never commit secrets, `.env*`, credentials, tokens, or database dumps. If one is staged, unstage it and report it.
-4. If the branch doesn't match the change (it is `main` or `develop`, or its commits are about something else), create the right branch from the base branch first.
+4. If the branch doesn't match the change (it is `main` or `master`, or its commits are about something else), create the right branch from the base branch first.
 
 ## Commits
 
@@ -24,12 +24,12 @@ metadata:
 - Breaking change: `!` after the type or scope (`feat(api)!: remove v1 endpoints`) and a `BREAKING CHANGE:` paragraph in the body.
 - One logical change per commit. If the diff mixes intents, propose separate commits and make them in order.
 - Add a body only when the why is not obvious from the diff. Pass a multi-line message through a file outside the repository (`git commit -F <file>`), so the shell never expands backticks or `$(...)` in it.
-- Never use `--no-verify`, `--no-gpg-sign`, `--amend` on pushed commits, force-push, or destructive cleanup (`reset --hard`, `clean -fd`) unless the user explicitly asked for it.
+- Never use `--no-verify`, `--no-gpg-sign`, `--amend` on pushed commits, force-push, or destructive cleanup (`reset --hard`, `clean -fd` on the whole tree) unless the user explicitly asked for it.
 - If a hook fails, report the output. Do not bypass it.
 
 ## Branches
 
-- Never commit directly on `main` or `develop`. Create a branch first, following Git Flow: `feature/*`, `bugfix/*`, `hotfix/*`, `chore/*`, `docs/*`, `refactor/*`.
+- Never commit or merge on `main`. Local commits and merges on `develop` are fine for a small change; its remote is only updated through a PR. Everything else gets a branch, following Git Flow: `feature/*`, `bugfix/*`, `hotfix/*`, `chore/*`, `docs/*`, `refactor/*`.
 - Derive the commit type from what the diff does (`feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `chore`); the branch prefix is only a hint. The PR type is the type of its main change.
 
 ## Pull requests (`gh pr create`)

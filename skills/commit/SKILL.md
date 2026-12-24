@@ -18,7 +18,7 @@ Commit the current changes in the git repository at the current working director
 
 User note (may be empty): $ARGUMENTS
 
-1. Follow the **Before committing** and **Branches** sections of the `git-conventions` skill: inspect the diff, branch off `main`/`master`/`develop`, and stop if the branch is about something else.
+1. Follow the **Before committing** and **Branches** sections of the `git-conventions` skill: inspect the diff, branch off `main`/`master`, and stop if the branch is about something else.
 2. Group the changes by intent and make one commit per logical change, staging explicit paths only. Report anything you left out and why.
 3. Write each message as the **Commits** section of the `git-conventions` skill defines.
 4. Do not push.
