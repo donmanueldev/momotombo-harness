@@ -16,7 +16,7 @@ Most AI slop has six causes. The harness answers each one:
 |-------|--------|
 | The agent guesses your conventions | `docs/` per project with good and bad examples. `AGENTS.md` maps them so agents read only what the task needs |
 | Big changes nobody can review | For a large feature, the agent posts the data shape, contracts, and phases before building, and stops only for what crosses the approval boundary |
-| The same mistake comes back | A correction becomes a lint rule, test, or script; otherwise a versioned rule (Laravel Boost `record-rule`, or `codely-doc-create` outside Laravel) |
+| The same mistake comes back | A correction becomes a lint rule, test, or script; otherwise a versioned rule (Laravel Boost `record-rule`, or a doc with `create-rule` outside Laravel) |
 | "Done" without proof | Agents verify what they changed and report exactly what ran |
 | Generic, flat screens | One design skill per surface and a look at the screenshot. For a big feature or when you ask for `momotombo-mode`: real references first, a bar for depth and identity, and a fresh critic that sees only the screenshots (`playbooks/ui.md`) |
 | Generic, unsafe code | Principles for code, tests, architecture, and security, stack conventions, and reviews when you integrate |
@@ -29,7 +29,7 @@ harness install                            harness init
 ───────────────────────────────            ─────────────────────────────────────
 ~/.claude + ~/.codex + ~/.agents           AGENTS.md (= CLAUDE.md): commands + docs map
   · global instructions (one file)         docs/: conventions that grow with every correction
-  · momotombo-mode: playbooks + principles codely-doc-create, pinned in skills-lock.json
+  · momotombo-mode: playbooks + principles create-rule skill, pinned in skills-lock.json
   · 6 subagents, routed by model
   · git-conventions, /commit, /open-pr
   · guard hook, format-on-edit, quality gate (strict mode only), loop hook, stall watcher, Codex rules
@@ -90,7 +90,7 @@ By default the agent works directly: it makes the change, runs the checks relate
 - **Run until done**: `/goal <condition>` as a message of its own, with a command that proves the goal and a limit ("... or stop after 20 turns"). `harness loop` is the fallback where `/goal` doesn't exist.
 - **Commit**: ask, or `/commit`.
 - **PR or merge**: the full check runs once, `reviewer` reads the diff once (again only if something was blocking), and a feature gets the `production-ready` pass. `/open-pr` runs only the full check and opens the PR. You merge.
-- **When you correct the agent**, it tries to turn the correction into a lint rule, test, or script first, then a doc with `/codely-doc-create`.
+- **When you correct the agent**, it tries to turn the correction into a lint rule, test, or script first, then a doc. `/create-rule` does both (projects set up earlier keep `/codely-doc-create`, which only writes the doc).
 
 ### Light and strict
 
@@ -189,4 +189,4 @@ Each task in `tests/evals/tasks/` runs headless in its own throwaway worktree. A
 - [pstack](https://github.com/cursor/plugins/tree/main/pstack) by poteto (MIT): `momotombo-mode` and its principles are adapted from it.
 - [agent-skills](https://github.com/addyosmani/agent-skills) by Addy Osmani (MIT): the never-lower-the-bar rule, the logging lens in `production-ready`, and the expand/contract migration rule are adapted from it.
 - Full license notices for both are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- [Codely's agent-harness](https://github.com/CodelyTV/agent-harness) inspired this project. `harness init` installs their `codely-doc-create` skill by reference.
+- [Codely's agent-harness](https://github.com/CodelyTV/agent-harness) inspired this project. `harness init` installs their `create-rule` skill by reference.

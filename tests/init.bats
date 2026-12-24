@@ -12,7 +12,7 @@ setup() {
     cat > "$STUBS/npx" <<'SH'
 #!/bin/bash
 echo "npx $*" >> "$STUB_LOG"
-mkdir -p .agents/skills/codely-doc-create && echo "---" > .agents/skills/codely-doc-create/SKILL.md
+mkdir -p .agents/skills/create-rule && echo "---" > .agents/skills/create-rule/SKILL.md
 SH
     printf '#!/bin/sh\necho "claude $*" >> "$STUB_LOG"\n' > "$STUBS/claude"
     chmod +x "$STUBS/npx" "$STUBS/claude"
@@ -150,12 +150,37 @@ laravel_app() {
     [[ "$output" == *"unknown stack 'rails'"* ]] || return 1
 }
 
-@test "init installs the Codely doc skill and no OpenSpec" {
+@test "init installs the Codely rule skill and no OpenSpec" {
     laravel_app
     run init
-    grep -q 'skills@1.8.1 add CodelyTV/agent-harness --skill codely-doc-create -a claude-code -a codex -y' "$STUB_LOG" || return 1
+    grep -q 'skills@1.8.1 add CodelyTV/agent-harness --skill create-rule -a claude-code -a codex -y' "$STUB_LOG" || return 1
+    grep -q 'run `create-rule`' "$APP/AGENTS.md" || return 1
     [[ ! -e "$APP/openspec" ]] || return 1
     ! grep -qi 'openspec' "$APP/AGENTS.md" || return 1
+}
+
+@test "a project with codely-doc-create keeps it and gets no second Codely skill" {
+    mkdir -p "$APP/.agents/skills/codely-doc-create"
+    echo "old" > "$APP/.agents/skills/codely-doc-create/SKILL.md"
+    run init
+    [[ "$status" -eq 0 ]] || return 1
+    ! grep -q 'CodelyTV' "$STUB_LOG" 2>/dev/null || return 1
+    [[ "$(cat "$APP/.agents/skills/codely-doc-create/SKILL.md")" == "old" ]] || return 1
+    grep -q 'run `codely-doc-create`' "$APP/AGENTS.md" || return 1
+}
+
+@test "a Codely skill missing upstream is told apart from a network failure" {
+    printf '#!/bin/sh\necho "x  [SKILLS_NO_MATCHING_SKILLS] No matching skills found for: create-rule"\nexit 1\n' > "$STUBS/npx"
+    run init
+    [[ "$status" -eq 0 ]] || return 1
+    [[ "$output" == *"no longer has create-rule"* ]] || return 1
+    [[ "$output" != *"network?"* ]] || return 1
+
+    printf '#!/bin/sh\necho "[SKILLS_GIT_CLONE_FAILED] Failed to clone" >&2\nexit 1\n' > "$STUBS/npx"
+    run init
+    [[ "$status" -eq 0 ]] || return 1
+    [[ "$output" == *"Codely skills failed to install (network?)"* ]] || return 1
+    [[ "$output" != *"no longer has"* ]] || return 1
 }
 
 @test "init leaves a project's existing openspec folder alone" {
