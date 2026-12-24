@@ -1,6 +1,6 @@
 ---
 name: no-comments
-description: Remove the comments a change added that don't earn their place and fix the code they were excusing. Spawns the comment-sicko subagent on the diff, then applies its accepted findings. Run before review or commit, or when the user asks to strip comments.
+description: Remove the comments a change added that don't earn their place and fix the code they were excusing. Spawns the comment-sicko subagent on the diff, then applies its accepted findings. Use only when the user asks to strip or review comments.
 license: MIT
 metadata:
   author: momotombodevs

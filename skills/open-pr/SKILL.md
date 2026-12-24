@@ -21,7 +21,7 @@ User note (may be empty): $ARGUMENTS
 1. Follow the **Before committing** and **Branches** sections of the `git-conventions` skill, and also check `git remote -v` and `git ls-remote --heads origin`.
 2. Commit pending changes that belong to this work as its **Commits** section defines.
 3. Read the full branch diff against the target that its **Pull requests** section picks. A target in the user note overrides it.
-4. Run the project's test, lint, and typecheck commands if they are cheap and obvious (from package.json scripts, composer.json, Makefile, or AGENTS.md). Report exactly what passed or failed.
+4. Run the project's full check (`**Check:**` in `AGENTS.md`, or the `check` script). If it fails, stop and report the output instead of opening the PR. If the project has none, say so.
 5. Push with `git push -u origin <branch>`, never force.
 6. Run `gh pr create` with the title and body exactly as the **Pull requests** section defines them. If an open PR already exists for the branch, update it with `gh pr edit` instead.
 

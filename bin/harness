@@ -598,9 +598,9 @@ render_agents_md() {
     echo "## Commands"
     echo ""
     if [ -n "$check" ]; then
-        echo "**Check:** \`$check\` runs every check (tests, types, lint, format). Run it before committing."
+        echo "**Check:** \`$check\` runs every check (tests, types, lint, format). Run it once, before the PR."
     else
-        echo "**Check:** TODO: add one \`check\` script (in composer.json or package.json) that runs the tests, types, lint, and format, and name it here. Agents run it before committing."
+        echo "**Check:** TODO: add one \`check\` script (in composer.json or package.json) that runs the tests, types, lint, and format, and name it here. Agents run it once, before the PR."
     fi
     local fast
     fast=$(check_line "$dir" check:fast)

@@ -14,8 +14,7 @@
 1. Red → green vertical slices, using the `tdd` skill's rules: one failing test at a seam, run it and see it fail for the right reason, write only enough code to pass, run it green, next slice. Each slice crosses every layer it needs: validation and authorization at the boundary (`principles/authorize-at-the-boundary.md`), logic, persistence, and the screen, which follows `playbooks/ui.md`.
 2. Refactor once, with every test green: remove duplication, dead code, and needless layers in what you wrote in this session. Tests pass unchanged.
 3. Verify on the surface: run the fast check, then exercise the feature (request, command, or screen).
-4. Run `playbooks/production-ready.md` for the layers you touched.
 
-**Stop:** when it works on the surface and the fast check passes. The quality gate re-checks the diff when you stop. Don't commit unless the user asks, or this is a phase of `playbooks/big-feature.md`, which commits each one.
+**Stop:** when it works on the surface and the fast check passes. Don't commit unless the user asks, or this is a phase of `playbooks/big-feature.md`, which commits each one.
 
 **Reply:** what you built, the packages you added and why, the decisions you made, the evidence, and anything left open.

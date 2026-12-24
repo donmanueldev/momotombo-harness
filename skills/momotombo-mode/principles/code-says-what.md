@@ -3,7 +3,7 @@
 **When:** writing any code.
 
 - Names carry the what. If code needs a comment to explain what it does, rename, extract, or restructure it until it doesn't.
-- A comment states what the code can't: a non-obvious constraint or the reason behind it, in one or two short, factual lines. This is the one rule; the hooks, `comment-sicko`, and `reviewer` apply it. Comments that pass it, for example:
+- A comment states what the code can't: a non-obvious constraint or the reason behind it, in one or two short, factual lines. Comments that pass, for example:
   - an ordering, concurrency, performance, or security constraint the code depends on, with the reason;
   - behavior forced by something we can't change (a platform, vendor, protocol, or library bug);
   - a business or legal rule that comes from outside the code, with its source;

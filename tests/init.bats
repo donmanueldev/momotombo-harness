@@ -70,6 +70,7 @@ laravel_app() {
     echo '{"scripts": {"check": "tsc"}}' > "$APP/package.json"
     run init --no-codely
     grep -qF '**Check:** `composer check && npm run check`' "$APP/AGENTS.md" || return 1
+    grep -qF 'Run it once, before the PR.' "$APP/AGENTS.md" || return 1
 }
 
 @test "init asks for a check script when there is none, even with a broken package.json" {

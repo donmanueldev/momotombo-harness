@@ -19,7 +19,7 @@ For a change of three or more vertical slices, a new data model, a migration on 
    - Create its branch on top of the previous phase's branch (`git-conventions`, Stacked pull requests).
    - Load the skill the plan names before writing its code.
    - Commit when its checks pass, then start the next phase in the same turn. A finished phase is progress, not a stopping point.
-5. After the last phase, run `playbooks/production-ready.md` across the whole feature. If the request covers pull requests, follow `playbooks/integrate.md` once for the whole stack.
+5. If the request covers pull requests, follow `playbooks/integrate.md` once for the whole stack.
 6. If the code proves the plan wrong, change the plan, say what changed and why, and keep going.
 
 **Stop:** when every phase is built, verified, and committed, and its pull request is open if the request covers them.

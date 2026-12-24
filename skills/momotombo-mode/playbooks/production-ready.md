@@ -1,6 +1,6 @@
 # Production ready
 
-The team lead's pass before work is called done: would this survive real users, real data, and an attacker? Run it at the end of `playbooks/feature.md` and `playbooks/big-feature.md`, and in `playbooks/integrate.md`. Check only the lenses for the layers the change touched; skip the rest and say so.
+The team lead's pass before work is called done: would this survive real users, real data, and an attacker? Run it only from `playbooks/integrate.md`, once per change. Check only the lenses for the layers the change touched; skip the rest and say so.
 
 **Outcome:** every touched layer checked with evidence, gaps fixed, and nothing claimed that wasn't run.
 
@@ -15,7 +15,6 @@ The team lead's pass before work is called done: would this survive real users, 
 - Output escaped; no raw HTML from users; uploads checked by type and size and stored outside the web root.
 - Rate limits on login, signup, password reset, OTP, and any endpoint that sends mail, SMS, or costs money.
 - No secrets or personal data in logs, errors, analytics, or prompts (`principles/secrets-and-pii-never-logged.md`).
-- Auth, payments, personal data, uploads, or integrations changed: run `security-reviewer` on the diff.
 
 **Database** (`docs/database/postgres-migrations.md` in Laravel projects)
 - Constraints in the database, not only in code: `NOT NULL`, foreign keys, unique indexes for what must be unique.

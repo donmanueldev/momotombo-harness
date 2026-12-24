@@ -1,6 +1,6 @@
 ---
 name: comment-sicko
-description: Read-only comment reviewer. Finds every comment a diff adds or keeps that doesn't earn its place, and the code it is excusing. Use through the no-comments skill before review or commit.
+description: Read-only comment reviewer. Finds every comment a diff adds or keeps that doesn't earn its place, and the code it is excusing. Use only through the no-comments skill, when the user asks for it.
 tools: Read, Grep, Glob, Bash
 model: sonnet
 color: red
