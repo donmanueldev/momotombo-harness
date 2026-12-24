@@ -21,7 +21,7 @@ The installed skills own the how-to: `expo-module` (Expo Modules API, from Kotli
 3. Kotlin compiler: `kotlin { compilerOptions { allWarningsAsErrors = true } }`.
 4. One check command (a Gradle task or a script):
    - check: `./gradlew spotlessCheck detekt lint test`
-   - fast check: `./gradlew spotlessCheck detekt testDebugUnitTest`
+   - fast check: `./gradlew spotlessCheck detekt testDebugUnitTest`. Gradle skips the tasks of every module whose inputs didn't change. In an app with a single module, narrow the tests by hand: `testDebugUnitTest --tests '*<ChangedClass>Test'`.
    In an Expo app with Continuous Native Generation, `npx expo prebuild --clean` regenerates `android/`, so never configure plugins or lint settings there. Format and lint the tracked module sources (`modules/<name>/android/src`) with the ktlint and detekt command-line tools from the app's `check`, and run the module's unit tests through the generated project in CI (`npx expo prebuild && cd android && ./gradlew :<module>:testDebugUnitTest`).
 5. Name both in the project's `AGENTS.md`.
 6. Verify on a device: boot an emulator with argent (`argent-targets`), run the app, drive the changed flow, and save it as an e2e test (`argent-create-e2e`).

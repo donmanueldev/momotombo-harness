@@ -28,8 +28,9 @@ The Expo plugin skills own the how-to of routing (`expo-router`), native UI (`ex
 7. Scripts in `package.json`:
    ```json
    "check": "tsc --noEmit && expo lint -- --max-warnings 0 && knip && jscpd && expo install --check && npx expo-doctor && jest && npm audit --omit=dev",
-   "check:fast": "tsc --noEmit && expo lint -- --max-warnings 0 && jest --onlyChanged --passWithNoTests"
+   "check:fast": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsbuildinfo && expo lint -- --max-warnings 0 && jest --onlyChanged --passWithNoTests"
    ```
+   `expo lint` caches, so it re-lints only changed files.
 8. Native folders: with Continuous Native Generation, keep `/ios` and `/android` in `.gitignore` and regenerate them with `npx expo prebuild --clean`.
 9. Environment variables: read them only as `process.env.EXPO_PUBLIC_NAME` (static dot access; destructuring and `process.env['NAME']` are not inlined). Git-ignore `.env.local`. `EXPO_PUBLIC_*` values ship in the bundle: never secrets.
 10. Verify on a simulator, not only in tests: `npx expo run:ios` (or `run:android`), then drive the changed flow with argent (`argent-metro-debugger`, `argent-ui-testing`) and save it as an e2e test with `argent-create-e2e`. Native module code (`modules/<name>/android`, `ios`) also follows `kitchens/android.md` and `kitchens/ios.md`.

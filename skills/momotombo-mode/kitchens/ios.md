@@ -22,7 +22,18 @@ The installed skills own the how-to: `write-swift` (modern Swift and SwiftUI), `
 2. `.swift-format` from `swift format dump-configuration`; `.swiftlint.yml` with `opt_in_rules: [force_unwrapping, implicitly_unwrapped_optional]` and `excluded: [.build, Pods, DerivedData]`; Periphery with `brew install periphery` (a machine tool: ask the user first) and `periphery scan --setup` to write `.periphery.yml`.
 3. One check command (a `Makefile` or script):
    - check: `swift format lint --strict --recursive Sources Tests && swiftlint --strict && periphery scan --strict && xcodebuild test -scheme <App> -destination 'platform=iOS Simulator,name=<device>'`
-   - fast check: `swift format lint --strict --recursive Sources Tests && swiftlint --strict && xcodebuild test -scheme <App> -only-testing:<App>Tests -destination 'platform=iOS Simulator,name=<device>'` (unit tests only; `swift test` for a package)
+   - fast check: a script that lints the changed files and runs their suites (`Foo.swift` is covered by `FooTests`):
+     ```bash
+     #!/bin/bash
+     set -euo pipefail
+     files=$({ git diff --name-only --diff-filter=d HEAD; git ls-files --others --exclude-standard; } | grep '\.swift$' || true)
+     [ -n "$files" ] || exit 0
+     suites=$(sed -E 's|.*/||; s|(Tests)?\.swift$|Tests|' <<<"$files" | sort -u)
+     tr '\n' '\0' <<<"$files" | xargs -0 swift format lint --strict
+     tr '\n' '\0' <<<"$files" | xargs -0 swiftlint lint --strict
+     swift test --filter "$(paste -sd '|' - <<<"$suites")"
+     ```
+     In an app, the last line becomes `xcodebuild test -scheme <App> -destination '…'` with one `-only-testing:<App>Tests/<Suite>` for each suite that exists.
    Use the project's real source folders in place of `Sources Tests` (an app target often has `<App>/` and `<App>Tests/`).
    For a Swift package, `swift test` replaces `xcodebuild test`. In an Expo app, prebuild regenerates `ios/`: run swift-format and SwiftLint on the tracked module sources (`modules/<name>/ios`) and keep their config files there, never in `ios/`.
 4. Name both in the project's `AGENTS.md`.

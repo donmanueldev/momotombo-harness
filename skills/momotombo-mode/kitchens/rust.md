@@ -29,7 +29,20 @@ Verified against the Cargo, Clippy, cargo-nextest, and cargo-deny docs (December
    And `clippy.toml`: `allow-unwrap-in-tests = true` and `allow-expect-in-tests = true`, so tests may unwrap. The two `missing_*_doc` lints are off because they demand doc comments; a published crate can turn them back on.
 3. One check command, in a `Makefile` or `justfile`:
    - check: `cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings && cargo nextest run && cargo test --doc && cargo deny check`
-   - fast check: `cargo clippy --all-targets -- -D warnings && cargo nextest run`
+   - fast check, one crate: `cargo clippy --all-targets -- -D warnings && cargo nextest run`
+   - fast check, workspace: a script that tests the changed crates and the ones that depend on them (Clippy already skips unchanged crates):
+     ```bash
+     #!/bin/bash
+     set -euo pipefail
+     changed=$({ git diff --name-only --relative HEAD; git ls-files --others --exclude-standard; })
+     tests=$(cargo metadata --no-deps --format-version 1 | jq -r --arg changed "$changed" '
+         (.workspace_root + "/") as $root
+         | [.packages[] | (.manifest_path | rtrimstr("Cargo.toml") | ltrimstr($root)) as $dir
+             | select($changed | split("\n") | any(startswith($dir) and endswith(".rs"))) | "rdeps(=\(.name))"]
+         | join(" + ")')
+     cargo clippy --all-targets -- -D warnings
+     [ -z "$tests" ] || cargo nextest run --no-tests=pass -E "$tests"
+     ```
 4. Name both in the project's `AGENTS.md` (`**Check:**` and `**Fast check:**`).
 5. Prove it: add an `.unwrap()` in library code, an unused function, and an unformatted line; the check must fail. Revert them.
 

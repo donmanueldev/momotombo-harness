@@ -66,7 +66,7 @@ Verified in November 2026 against react.dev (React Compiler, You Might Not Need 
 5. Scripts in `package.json`:
    ```json
    "check": "tsc --noEmit && eslint . --max-warnings 0 && knip && jscpd && vitest run && npm audit --omit=dev",
-   "check:fast": "tsc --noEmit && eslint --cache --max-warnings 0 . && vitest run --changed --passWithNoTests"
+   "check:fast": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsbuildinfo && eslint --cache --max-warnings 0 . && vitest run --changed --passWithNoTests"
    ```
    Drop the `vitest` parts if the project has no Vitest yet, and say so. In a Laravel + Inertia project, drop `jscpd` here: `composer check` runs it over `resources/js` too.
 6. Existing code: add no new manual memoization. Remove existing `useMemo`, `useCallback`, and `memo` only file by file with tests around them, because removing it can change what the compiler outputs (react.dev). Fix the effects the rules flag the same way. Don't disable the rules.

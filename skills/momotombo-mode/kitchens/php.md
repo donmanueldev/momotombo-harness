@@ -21,9 +21,10 @@ For PHP projects that don't use Laravel. A Laravel app uses `kitchens/laravel.md
 4. Scripts in `composer.json`:
    ```json
    "check": ["pint --test", "phpstan analyse", "rector --dry-run", "pest --parallel", "@composer audit"],
-   "check:fast": ["pint --dirty --test", "pest --parallel"]
+   "check:fast": ["pint --dirty --test", "phpstan analyse", "pest --parallel --tia"]
    ```
+   What `--tia` needs, and what to use on Pest 4: `kitchens/laravel.md`, Setup step 5.
 5. Name both in the project's `AGENTS.md`.
 6. Prove it: a method without a return type, an unused private method, and a `var_dump()`; `composer check` must fail. Revert them.
 
-In a library, the dead code detector reports every public method nothing in the repo calls. Mark the intended public API with `@api` in its docblock (the comment guard allows this tag) so only real dead code fails (check the detector's README for how your version turns on its `@api` usage provider).
+In a library, the dead code detector reports every public method nothing in the repo calls. Mark the intended public API with `@api` in its docblock so only real dead code fails (check the detector's README for how your version turns on its `@api` usage provider).

@@ -28,10 +28,9 @@ Verified against the Laravel 13, Larastan, Rector, rector-laravel, and Pest docs
 5. Add the scripts to `composer.json`:
    ```json
    "check": ["pint --test", "phpstan analyse --memory-limit=1G", "rector --dry-run", "npx jscpd", "pest --parallel", "@composer audit"],
-   "check:fast": ["pint --dirty --test", "phpstan analyse --memory-limit=1G", "pest --parallel"]
+   "check:fast": ["pint --dirty --test", "phpstan analyse --memory-limit=1G", "pest --parallel --tia"]
    ```
-   PHPStan keeps a result cache, so the fast check re-analyses only what changed. jscpd here covers `app` and `resources/js`, so leave it out of `package.json`. The React side (`resources/js`) follows `kitchens/react.md`; add `npm audit --omit=dev` to `check` there.
-   `pest --dirty` would only run test files you changed, missing the tests for changed source; if the full suite takes over a minute in parallel, use `pest --dirty` and also run the tests that cover the files you touched.
+   In the fast check, PHPStan's result cache re-analyses only what changed, and Pest 5's `--tia` runs only the tests your changes affect and replays the rest. TIA needs pcov or Xdebug and a default branch it can resolve (`git remote set-head origin -a`, or `pest()->tia()->defaultBranch('main')`); without a coverage driver it runs the whole suite. On Pest 4 there is no `--tia`: use `pest --dirty`, which runs only the test files you changed, and run by hand the tests that cover the source you changed. jscpd here covers `app` and `resources/js`, so leave it out of `package.json`. The React side (`resources/js`) follows `kitchens/react.md`; add `npm audit --omit=dev` to `check` there.
 6. Existing code: run `vendor/bin/rector` once and review the diff as its own commit. Then, with the user's approval, run `vendor/bin/phpstan analyse --generate-baseline` and add `phpstan-baseline.neon` to the `includes` of `phpstan.neon.dist`, so new code meets level 8 while the backlog shrinks.
 7. Name both commands in the project's `AGENTS.md` (`**Check:**` and `**Fast check:**`).
 8. Prove it: write a method with a missing return type and a `compact()` call in a controller, an unused public method, a duplicated 15-line block, and an Action that type-hints `Request`; `composer check` must fail on each. Revert them.
