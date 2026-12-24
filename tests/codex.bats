@@ -45,6 +45,8 @@ decision() {
     [[ "$(decision gh pr merge 12 --squash)" == prompt ]] || return 1
     [[ "$(decision gh api -X PUT repos/a/b/pulls/12/merge)" == prompt ]] || return 1
     [[ "$(decision gh api --method PUT repos/a/b/pulls/12/merge)" == prompt ]] || return 1
+    [[ "$(decision gh api -XPUT repos/a/b/pulls/12/merge)" == prompt ]] || return 1
+    [[ "$(decision gh api --method=PUT repos/a/b/pulls/12/merge)" == prompt ]] || return 1
     [[ "$(decision git push origin develop)" == prompt ]] || return 1
     [[ "$(decision git push -u origin HEAD:develop)" == prompt ]] || return 1
     [[ "$(decision git push -u origin HEAD:main)" == forbidden ]] || return 1
