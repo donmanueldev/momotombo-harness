@@ -699,3 +699,50 @@ snapshot() {
     run harness doctor
     [[ "$output" != *"still runs"* ]] || { echo "$output"; return 1; }
 }
+
+@test "install removes the global skills and plugins that moved to projects, keeps the user's own, and undo restores them" {
+    mkdir -p "$TEST_TMP/bin" "$HOME/.agents/skills" "$HOME/.claude/skills"
+    printf '#!/bin/sh\necho "$*" >> "%s/npx-calls"\n[ "$3" != remove ] || rm -rf "$HOME/.agents/skills/$4" "$HOME/.claude/skills/$4"\n' "$TEST_TMP" > "$TEST_TMP/bin/npx"
+    chmod +x "$TEST_TMP/bin/npx"
+    for skill in apple-design write-swift appllama-usage animate; do
+        mkdir "$HOME/.agents/skills/$skill"
+        echo "$skill" > "$HOME/.agents/skills/$skill/SKILL.md"
+        ln -s "../../.agents/skills/$skill" "$HOME/.claude/skills/$skill"
+    done
+    # appllama-usage comes from a fork and write-swift isn't in the lock: both are the user's.
+    echo '{"version": 3, "skills": {"apple-design": {"source": "emilkowalski/skills"}, "animate": {"source": "emilkowalski/skills"}, "appllama-usage": {"source": "me/fork"}}}' > "$HOME/.agents/.skill-lock.json"
+    echo '{"enabledPlugins": {"expo@claude-plugins-official": true, "skills@swmansion": false, "mine@x": true}}' > "$HOME/.claude/settings.json"
+    export PATH="$TEST_TMP/bin:$PATH"
+
+    run harness doctor
+    [[ "$output" == *"apple-design is still installed for every project"* && "$output" == *"expo@claude-plugins-official is still installed"* && "$output" != *"write-swift is still"* ]] || { echo "$output"; return 1; }
+    before=$(snapshot "$HOME")
+    run harness install --dry-run
+    [[ "$output" == *"would remove the global skill apple-design"* && "$(snapshot "$HOME")" == "$before" ]] || { echo "$output"; return 1; }
+
+    run harness install
+    [[ "$status" -eq 0 && "$output" == *"run 'harness init' in each Expo"* ]] || { echo "$output"; return 1; }
+    [[ "$(cat "$TEST_TMP/npx-calls")" == "-y skills@1.8.1 remove apple-design -g -y" ]] || { cat "$TEST_TMP/npx-calls"; return 1; }
+    [[ ! -e "$HOME/.agents/skills/apple-design" && -f "$HOME/.claude/skills/write-swift/SKILL.md" && -f "$HOME/.claude/skills/appllama-usage/SKILL.md" && -f "$HOME/.claude/skills/animate/SKILL.md" ]] || return 1
+    jq -e '.enabledPlugins == {"skills@swmansion": false, "mine@x": true}' "$HOME/.claude/settings.json" || return 1
+    run harness doctor
+    [[ "$output" != *"is still installed for every project"* ]] || { echo "$output"; return 1; }
+    run harness install
+    [[ "$output" != *"harness init"* && "$output" != *"Backup saved"* ]] || { echo "$output"; return 1; }
+
+    run harness undo --yes
+    [[ "$status" -eq 0 && "$(cat "$HOME/.claude/skills/apple-design/SKILL.md")" == apple-design ]] || { echo "$output"; return 1; }
+}
+
+@test "the real packs never list a retired skill globally, and each retired one that moved is a project skill" {
+    global="$PROJECT_DIR/global/skill-packs.txt"
+    project="$PROJECT_DIR/project/skill-packs.txt"
+    for skill in emil-design-eng apple-design write-swift kotlin-tooling-java-to-kotlin appllama-app-design-skill appllama-usage; do
+        ! grep -qw -- "$skill" "$global" || { echo "$skill"; return 1; }
+        grep -q "\"[^\"]* $skill\"" "$PROJECT_DIR/bin/harness" || { echo "$skill"; return 1; }
+    done
+    for skill in write-swift kotlin-tooling-java-to-kotlin appllama-app-design-skill appllama-usage; do
+        grep -qw -- "$skill" "$project" || { echo "$skill"; return 1; }
+    done
+    jq -e 'has("enabledPlugins") | not' "$PROJECT_DIR/global/claude/settings.json" || return 1
+}

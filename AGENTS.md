@@ -15,7 +15,7 @@ The Momotombo agent harness for Claude Code and Codex. It has two layers:
 - `skills/<name>/` → `~/.claude/skills/` and `~/.agents/skills/` (Codex): skills shared by both tools.
 - `bin/harness`: the CLI (`install`, `init`, `status`, `doctor`, `undo`, `check`, `validate`, `codex-agents`, `mode`, `loop`).
 - `tests/`: Bats suites. CI runs `bin/harness check` (ShellCheck, `validate`, Bats) on macOS. `tests/evals/` holds the before/after evals, run by hand (they cost tokens).
-- `global/skill-packs.txt`: skills from other authors that `harness install` adds by reference with a pinned skills CLI, for both tools (the CLI is pinned; skill content follows each repo's default branch). Add a skill there instead of copying it into `skills/`.
+- `global/skill-packs.txt`: skills from other authors that `harness install` adds by reference with a pinned skills CLI, for both tools (the CLI is pinned; skill content follows each repo's default branch). Add a skill there instead of copying it into `skills/`. A skill for one stack goes in `project/skill-packs.txt`, which `harness init` installs only in the projects that need it. When you drop or move a global skill, add it to `RETIRED_SKILLS` in `bin/harness` so `install` removes it from existing machines.
 
 ## Commands
 

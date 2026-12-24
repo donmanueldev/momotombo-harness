@@ -15,6 +15,17 @@ AGENTS_HOME="$HOME/.agents"
 LEGACY_DIRS="${HARNESS_LEGACY_DIRS:-}"
 # Hooks that older versions wired into settings.json and hooks.json. install removes their entries.
 RETIRED_HOOKS=(comment-guard.sh)
+# Global skills ("repo skill") and Claude plugins that older versions installed for every project.
+# install removes them; `harness init` adds the ones a stack needs (project/skill-packs.txt).
+RETIRED_SKILLS=(
+    "emilkowalski/skills emil-design-eng"
+    "emilkowalski/skills apple-design"
+    "emilkowalski/skills write-swift"
+    "Kotlin/kotlin-agent-skills kotlin-tooling-java-to-kotlin"
+    "Appllama/appllama-skills appllama-app-design-skill"
+    "Appllama/appllama-skills appllama-usage"
+)
+RETIRED_PLUGINS=(expo@claude-plugins-official skills@swmansion)
 SKILLS_CLI=skills@1.8.1
 # "strict" turns the quality gate on; anything else, or no file, is light. The gate reads it too.
 MODE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/momotombo-harness/mode"
@@ -226,7 +237,7 @@ merge_json() {
     for script in "$HARNESS_DIR"/global/hooks/*; do
         [ -f "$script" ] && scripts+=("$(basename "$script")")
     done
-    merged=$(jq -n --argjson cur "$current" --slurpfile repo "$repo_file" '
+    merged=$(jq -n --argjson cur "$current" --slurpfile repo "$repo_file" --arg retired "${RETIRED_PLUGINS[*]}" '
         def scripts: [ (. // "") | scan("[A-Za-z0-9_.-]+\\.sh\\b") ];
         $repo[0] as $r
         | ([ ($r.hooks // {})[][] | .hooks[]?.command | scripts[] ] + $ARGS.positional | unique) as $managed
@@ -239,6 +250,9 @@ merge_json() {
                     | select(.hooks != []) ]
                 + ($r.hooks[$event] // [])))
         | if (.hooks | type) == "object" then .hooks |= with_entries(select(.value != [])) else . end
+        | reduce ($retired | split(" ")[]) as $p (.;
+            if .enabledPlugins[$p]? == true and ($r.enabledPlugins[$p]? | not) then del(.enabledPlugins[$p]) else . end)
+        | if .enabledPlugins == {} then del(.enabledPlugins) else . end
         | reduce ("allow", "ask", "deny") as $k (.;
             (($cur.permissions[$k] // []) + ($r.permissions[$k] // []) | unique) as $list
             | if ($list | length) > 0 then .permissions[$k] = $list else . end)' --args "${scripts[@]}")
@@ -304,6 +318,46 @@ install_skill_packs() {
     done
 }
 
+# Retired skills still installed globally. Only the ones the skills CLI recorded from the harness's
+# source count: a copy you made yourself, or one from another repo, is yours.
+retired_skills() {
+    local lock="$AGENTS_HOME/.skill-lock.json" entry repo skill
+    [ -z "${XDG_STATE_HOME:-}" ] || lock="$XDG_STATE_HOME/skills/.skill-lock.json"
+    [ -f "$lock" ] || return 0
+    for entry in "${RETIRED_SKILLS[@]}"; do
+        read -r repo skill <<<"$entry"
+        [ -e "$AGENTS_HOME/skills/$skill" ] || [ -e "$CLAUDE_HOME/skills/$skill" ] || continue
+        jq -e --arg s "$skill" --arg r "$repo" '.skills[$s].source == $r' "$lock" >/dev/null 2>&1 && echo "$skill"
+    done
+    return 0
+}
+
+# Retired plugins that the user settings still turn on.
+retired_plugins() {
+    [ -f "$CLAUDE_HOME/settings.json" ] || return 0
+    jq -r '(.enabledPlugins // {}) as $on | $ARGS.positional[] | select($on[.] == true)' \
+        "$CLAUDE_HOME/settings.json" --args "${RETIRED_PLUGINS[@]}" 2>/dev/null || true
+}
+
+remove_retired_skills() {
+    local skill path
+    while read -r skill; do
+        [ -n "$skill" ] || continue
+        if $DRY_RUN; then dry "would remove the global skill $skill (a backup is saved first)"; continue; fi
+        if ! command -v npx >/dev/null; then
+            warn "npx not found; the retired global skill $skill stays installed"; continue
+        fi
+        for path in "$AGENTS_HOME/skills/$skill" "$CLAUDE_HOME/skills/$skill"; do
+            if [ -e "$path" ] || [ -L "$path" ]; then backup_item "$path"; fi
+        done
+        if npx -y "$SKILLS_CLI" remove "$skill" -g -y </dev/null >/dev/null 2>&1; then
+            ok "removed the global skill $skill"
+        else
+            warn "the global skill $skill could not be removed (network?); re-run harness install later"
+        fi
+    done < <(retired_skills)
+}
+
 # ----------------------------------------------------------------- commands
 
 cmd_install() {
@@ -316,13 +370,15 @@ cmd_install() {
     echo "Installing the harness from $(pretty "$HARNESS_DIR")"
     echo ""
 
-    local src dest link
+    local src dest link moved
+    moved="$(retired_skills)$(retired_plugins)"
     while IFS=$'\t' read -r src dest; do
         link_item "$src" "$dest"
     done < <(mappings)
 
     merge_json "$HARNESS_DIR/global/claude/settings.json" "$CLAUDE_HOME/settings.json"
     install_skill_packs < <(global_pack_gaps)
+    remove_retired_skills
     if codex_installed; then
         merge_json "$HARNESS_DIR/global/codex/hooks.json" "$CODEX_HOME/hooks.json"
     else
@@ -334,6 +390,8 @@ cmd_install() {
         if $DRY_RUN; then dry "would remove broken link $(pretty "$link")"; else rm "$link"; ok "removed broken link $(pretty "$link")"; fi
     done < <(stale_links)
 
+    [ -z "$moved" ] ||
+        warn "the Expo, Swift, and Kotlin skills are now installed per project: run 'harness init' in each Expo, iOS, or Android project"
     $DRY_RUN || report_backup
     echo ""
     if $DRY_RUN; then echo "Run without --dry-run to apply."; return 0; fi
@@ -440,6 +498,10 @@ EOF
     while IFS=$'\t' read -r repo missing; do
         if [ -n "${missing// /}" ]; then warn "skills from $repo missing: $missing(run: harness install)"; else ok "skills from $repo"; fi
     done < <(global_pack_gaps)
+    local item
+    while read -r item; do
+        [ -z "$item" ] || warn "$item is still installed for every project (run: harness install)"
+    done < <(retired_skills; retired_plugins)
     if ! codex_installed; then
         skip "Codex not installed; its links and guard hook are skipped"
     elif [ -f "$HARNESS_DIR/global/codex/hooks.json" ]; then
@@ -996,6 +1058,7 @@ check_suites() {
             global/codex/*) printf '%s\n' tests/codex.bats tests/hooks.bats ;;
             bin/harness) printf '%s\n' tests/harness.bats tests/init.bats tests/loop.bats tests/gate.bats ;;
             global/skill-packs.txt) printf '%s\n' tests/harness.bats tests/init.bats tests/loop.bats ;;
+            project/skill-packs.txt) printf '%s\n' tests/harness.bats tests/init.bats ;;
             project/*) echo tests/init.bats ;;
         esac
     done | sort -u | while IFS= read -r path; do
