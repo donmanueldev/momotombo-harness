@@ -1,4 +1,6 @@
+# Copies of private config that versions before 2026-11 saved here
 .backup/
 .DS_Store
 tests/evals/results/
 .claude/worktrees/
+.build/
